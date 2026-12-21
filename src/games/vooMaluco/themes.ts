@@ -284,13 +284,15 @@ export function drawThemeBackground(
   const palette = getThemePalette(themeId);
   const horizonY = height - groundHeight;
 
-  // Céu em gradiente
+  ctx.save();
+
+  // Céu em gradiente (com margem extra para não expor bordas durante screen shake)
   const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
   skyGrad.addColorStop(0, palette.skyTop);
   skyGrad.addColorStop(0.58, palette.skyMid);
   skyGrad.addColorStop(1, palette.skyBottom);
   ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, width, horizonY);
+  ctx.fillRect(-24, -24, width + 48, horizonY + 48);
 
   // Elementos específicos de cada tema no céu e parallax
   switch (themeId) {
@@ -510,10 +512,13 @@ export function drawThemeBackground(
 
       // Montanhas de cristal nevadas
       const mStep = 210;
-      const mOff = (scroll * 0.24) % mStep;
+      const mScroll = scroll * 0.24;
+      const mBase = Math.floor(mScroll / mStep);
+      const mOff = mScroll - mBase * mStep;
       for (let i = -1; i < Math.ceil(width / mStep) + 2; i++) {
+        const worldIdx = mBase + i;
         const mx = i * mStep - mOff;
-        const mH = 120 + (Math.abs(i * 41) % 3) * 32;
+        const mH = 120 + (Math.abs(worldIdx * 41) % 3) * 32;
         ctx.fillStyle = '#bae6fd';
         ctx.beginPath();
         ctx.moveTo(mx, horizonY);
@@ -592,10 +597,13 @@ export function drawThemeBackground(
       }
       // Montanhas geométricas estilo Green Hill / Turbo
       const hStep = 180;
-      const hOff = (scroll * 0.28) % hStep;
+      const hScroll = scroll * 0.28;
+      const hBase = Math.floor(hScroll / hStep);
+      const hOff = hScroll - hBase * hStep;
       for (let i = -1; i < Math.ceil(width / hStep) + 2; i++) {
+        const worldIdx = hBase + i;
         const hx = i * hStep - hOff;
-        const hh = 86 + (Math.abs(i * 29) % 3) * 28;
+        const hh = 86 + (Math.abs(worldIdx * 29) % 3) * 28;
         ctx.fillStyle = '#0369a1';
         ctx.beginPath();
         ctx.moveTo(hx, horizonY);
@@ -641,9 +649,12 @@ export function drawThemeBackground(
 
       // Colinas verdes suaves
       const hStep = 230;
-      const hOff = (scroll * 0.25) % hStep;
+      const hScroll = scroll * 0.25;
+      const hBase = Math.floor(hScroll / hStep);
+      const hOff = hScroll - hBase * hStep;
       for (let i = -1; i < Math.ceil(width / hStep) + 2; i++) {
-        ctx.fillStyle = i % 2 === 0 ? '#86efac' : '#4ade80';
+        const worldIdx = hBase + i;
+        ctx.fillStyle = ((worldIdx % 2) + 2) % 2 === 0 ? '#86efac' : '#4ade80';
         ctx.beginPath();
         ctx.arc(i * hStep - hOff + 115, horizonY + 18, 128, Math.PI, 0);
         ctx.fill();
@@ -651,6 +662,8 @@ export function drawThemeBackground(
       break;
     }
   }
+
+  ctx.restore();
 }
 
 export function drawThemeGround(
@@ -664,25 +677,30 @@ export function drawThemeGround(
   const palette = getThemePalette(themeId);
   const y = height - groundHeight;
 
-  // Base do chão
+  ctx.save();
+
+  // Base do chão (com margem extra para não expor bordas durante screen shake)
   ctx.fillStyle = palette.groundBottom;
-  ctx.fillRect(0, y, width, groundHeight);
+  ctx.fillRect(-24, y, width + 48, groundHeight + 24);
 
   // Faixa superior
   const stripH = Math.min(20, groundHeight * 0.36);
   ctx.fillStyle = palette.groundTop;
-  ctx.fillRect(0, y, width, stripH);
+  ctx.fillRect(-24, y, width + 48, stripH);
 
-  // Textura em parallax do chão
+  // Textura em parallax contínuo (período 2*tileW evita inversão/flicker de cor)
   const tileW = 44;
-  const off = scroll % tileW;
+  const period = tileW * 2;
+  const off = ((scroll % period) + period) % period;
+  const cols = Math.ceil((width + period) / tileW) + 2;
 
   if (themeId === 'minecraft') {
-    for (let i = -1; i < Math.ceil(width / tileW) + 2; i++) {
+    for (let i = -2; i < cols; i++) {
       const tx = i * tileW - off;
+      const isEven = ((i % 2) + 2) % 2 === 0;
       // Grama quadrada
-      ctx.fillStyle = i % 2 === 0 ? '#55b848' : '#49a63d';
-      ctx.fillRect(tx, y, tileW, stripH);
+      ctx.fillStyle = isEven ? '#55b848' : '#49a63d';
+      ctx.fillRect(tx, y, tileW + 0.5, stripH);
       // Dentes da grama caindo na terra
       ctx.fillRect(tx + 6, y + stripH, 10, 7);
       ctx.fillRect(tx + 24, y + stripH, 12, 5);
@@ -692,23 +710,25 @@ export function drawThemeGround(
       ctx.fillRect(tx + 28, y + stripH + 22, 9, 8);
     }
   } else if (themeId === 'campo') {
-    for (let i = -1; i < Math.ceil(width / tileW) + 2; i++) {
+    for (let i = -2; i < cols; i++) {
       const tx = i * tileW - off;
-      ctx.fillStyle = i % 2 === 0 ? '#22c55e' : '#16a34a';
-      ctx.fillRect(tx, y, tileW, groundHeight);
+      const isEven = ((i % 2) + 2) % 2 === 0;
+      ctx.fillStyle = isEven ? '#22c55e' : '#16a34a';
+      ctx.fillRect(tx, y, tileW + 0.5, groundHeight + 24);
     }
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillRect(0, y, width, 4);
+    ctx.fillRect(-24, y, width + 48, 4);
   } else if (themeId === 'velocidade') {
-    for (let i = -1; i < Math.ceil(width / tileW) + 2; i++) {
+    for (let i = -2; i < cols; i++) {
       const tx = i * tileW - off;
-      ctx.fillStyle = i % 2 === 0 ? '#1d4ed8' : '#1e40af';
-      ctx.fillRect(tx, y + stripH, tileW, groundHeight - stripH);
-      ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#38bdf8';
-      ctx.fillRect(tx, y, tileW, 8);
+      const isEven = ((i % 2) + 2) % 2 === 0;
+      ctx.fillStyle = isEven ? '#1d4ed8' : '#1e40af';
+      ctx.fillRect(tx, y + stripH, tileW + 0.5, groundHeight - stripH + 24);
+      ctx.fillStyle = isEven ? '#facc15' : '#38bdf8';
+      ctx.fillRect(tx, y, tileW + 0.5, 8);
     }
   } else if (themeId === 'praia') {
-    for (let i = -1; i < Math.ceil(width / tileW) + 2; i++) {
+    for (let i = -2; i < cols; i++) {
       const tx = i * tileW - off;
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
       ctx.beginPath();
@@ -722,7 +742,7 @@ export function drawThemeGround(
       ctx.globalAlpha = 1;
     }
   } else if (themeId === 'rosa' || themeId === 'magico') {
-    for (let i = -1; i < Math.ceil(width / tileW) + 2; i++) {
+    for (let i = -2; i < cols; i++) {
       const tx = i * tileW - off;
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
       ctx.beginPath();
@@ -731,7 +751,7 @@ export function drawThemeGround(
     }
   } else {
     // Listras diagonais alegres (default, cidade, gelo)
-    for (let i = -1; i < Math.ceil(width / tileW) + 2; i++) {
+    for (let i = -2; i < cols; i++) {
       const tx = i * tileW - off;
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.beginPath();
@@ -746,7 +766,9 @@ export function drawThemeGround(
 
   // Borda superior branca / adesivo
   ctx.fillStyle = palette.groundLine;
-  ctx.fillRect(0, y - 2, width, 4);
+  ctx.fillRect(-24, y - 2, width + 48, 4);
+
+  ctx.restore();
 }
 
 export function drawThemeObstacle(

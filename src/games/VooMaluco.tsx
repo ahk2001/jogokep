@@ -73,6 +73,7 @@ interface EngineState {
   angle: number;
   expression: Expression;
   expressionHoldTimer: number;
+  scareHoldTimer: number;
   invincibleTimer: number;
   scareCooldown: number;
   happyBoostTimer: number;
@@ -245,6 +246,7 @@ export default function VooMaluco(props: GameProps) {
     angle: 0,
     expression: 'feliz',
     expressionHoldTimer: 0,
+    scareHoldTimer: 0,
     invincibleTimer: 0,
     scareCooldown: 0,
     happyBoostTimer: 0,
@@ -366,6 +368,7 @@ export default function VooMaluco(props: GameProps) {
       s.angle = 0;
       s.expression = 'feliz';
       s.expressionHoldTimer = 0;
+      s.scareHoldTimer = 0;
       s.invincibleTimer = 0;
       s.scareCooldown = 0;
       s.happyBoostTimer = 0;
@@ -647,12 +650,40 @@ export default function VooMaluco(props: GameProps) {
     };
   }, [triggerFlap, togglePause, pauseIfPlaying]);
 
-  // Redimensionamento responsivo + loop 60fps
+  // Refs estáveis para o loop 60fps nunca reiniciar nem disparar resize() durante a partida
+  const loopDepsRef = useRef({
+    addFloatingText,
+    capeColor: charMeta?.primaryColor || palette.capeFallback,
+    character,
+    getSpeedFactor,
+    isEasy,
+    palette,
+    spawnObstacle,
+    spawnParticles,
+    syncHud,
+    themeId,
+    triggerCrash,
+  });
+  loopDepsRef.current = {
+    addFloatingText,
+    capeColor: charMeta?.primaryColor || palette.capeFallback,
+    character,
+    getSpeedFactor,
+    isEasy,
+    palette,
+    spawnObstacle,
+    spawnParticles,
+    syncHud,
+    themeId,
+    triggerCrash,
+  };
+
+  // Redimensionamento responsivo + loop 60fps (efeito único e estável)
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     // Bloqueia bounce/scroll/pull-to-refresh no iOS Safari e Android Chrome
@@ -663,19 +694,186 @@ export default function VooMaluco(props: GameProps) {
     };
     canvas.addEventListener('touchmove', preventTouchMove, { passive: false });
 
-    const resize = () => {
+    const render = () => {
+      const deps = loopDepsRef.current;
+      const s = engineRef.current;
+      const { width, height, groundHeight, scroll, time } = s;
+      const horizonY = height - groundHeight;
+
+      ctx.save();
+      // Garante fundo opaco cobrindo inclusive área de screen shake
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = deps.palette.skyTop;
+      ctx.fillRect(-24, -24, width + 48, height + 48);
+
+      if (s.shakeTimer > 0) {
+        const intensity = s.shakeMagnitude * (s.shakeTimer / 0.26);
+        const sx = (Math.random() - 0.5) * intensity * 2;
+        const sy = (Math.random() - 0.5) * intensity * 2;
+        ctx.translate(sx, sy);
+      }
+
+      // 1. Cenário temático em parallax
+      drawThemeBackground(ctx, deps.themeId, width, height, groundHeight, scroll, time);
+
+      // 2. Obstáculos temáticos
+      for (const obs of s.obstacles) {
+        drawThemeObstacle(ctx, deps.themeId, obs, horizonY, time);
+      }
+
+      // 3. Moedas / anéis dourados flutuantes
+      for (const coin of s.coinItems) {
+        if (!coin.collected) {
+          drawCollectibleCoin(ctx, deps.themeId, coin.x, coin.y, coin.radius, time);
+        }
+      }
+
+      // 4. Chão temático
+      drawThemeGround(ctx, deps.themeId, width, height, groundHeight, scroll);
+
+      // 5. Partículas atrás/ao redor do personagem
+      for (const p of s.particles) {
+        const progress = p.life / p.maxLife;
+        const alpha = Math.max(0, 1 - progress);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        if (p.shape === 'star') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(progress * 5);
+          ctx.beginPath();
+          for (let i = 0; i < 5; i++) {
+            const ang = (i * Math.PI * 2) / 5;
+            const inner = ang + Math.PI / 5;
+            const r = p.size * (1 - progress * 0.3);
+            if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+            else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+            ctx.lineTo(Math.cos(inner) * r * 0.45, Math.sin(inner) * r * 0.45);
+          }
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (p.shape === 'puff' ? 1 + progress * 0.5 : 1 - progress * 0.35), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 6. Personagem com expressão em tempo real + capa colorida (piscar suave por alpha)
+      const isDimmed =
+        s.invincibleTimer > 0 && Math.floor(s.invincibleTimer * 10) % 2 === 0;
+
+      // Sombra suave no chão
+      const distGround = Math.max(0, horizonY - s.playerY);
+      const shadowScale = Math.max(0.28, 1 - distGround / Math.max(220, horizonY));
+      ctx.save();
+      ctx.fillStyle = `rgba(15, 23, 42, ${(0.22 * shadowScale).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(s.playerX, horizonY + 8, s.playerSize * 0.42 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = isDimmed ? 0.45 : 1;
+
+      // Brilho alegre quando pega moeda ou pula
+      if (s.happyBoostTimer > 0 && s.phase === 'playing') {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.45, s.happyBoostTimer) * (isDimmed ? 0.5 : 1);
+        const aura = ctx.createRadialGradient(
+          s.playerX,
+          s.playerY,
+          s.playerSize * 0.25,
+          s.playerX,
+          s.playerY,
+          s.playerSize * 0.85
+        );
+        aura.addColorStop(0, '#fef08a');
+        aura.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(s.playerX, s.playerY, s.playerSize * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      drawCharacterOnCanvas(ctx, {
+        characterId: deps.character,
+        expression: s.expression,
+        x: s.playerX,
+        y: s.playerY,
+        size: s.playerSize,
+        angle: s.angle,
+        animTime: s.time * (s.phase === 'playing' ? 1.5 : 0.9),
+        showBody: true,
+        capeColor: deps.capeColor,
+        facing: 1,
+      });
+
+      // Estrelinhas girando na derrota
+      if (s.phase === 'dying') {
+        drawSpinningStars(
+          ctx,
+          s.playerX,
+          s.playerY - s.playerSize * 0.62,
+          s.playerSize * 0.45,
+          s.time
+        );
+      }
+      ctx.restore();
+
+      // 7. Textos flutuantes (+1, +2, UFA!, BOOOA!)
+      for (const ft of s.floatingTexts) {
+        const progress = ft.life / ft.maxLife;
+        const alpha = progress < 0.7 ? 1 : Math.max(0, 1 - (progress - 0.7) / 0.3);
+        const popScale = progress < 0.15 ? 0.7 + (progress / 0.15) * 0.45 : 1.05;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(ft.x, ft.y);
+        ctx.scale(ft.scale * popScale, ft.scale * popScale);
+        ctx.font = '800 22px "Fredoka", "Baloo 2", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.strokeText(ft.text, 0, 0);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, 0, 0);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    };
+
+    const resize = (forceRender = false) => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(260, Math.floor(rect.width));
       const height = Math.max(200, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const targetW = Math.floor(width * dpr);
+      const targetH = Math.floor(height * dpr);
 
       const s = engineRef.current;
+      const bufferChanged = canvas.width !== targetW || canvas.height !== targetH;
+      const sizeChanged = s.width !== width || s.height !== height;
+
+      // Só zera o buffer do canvas se o tamanho real realmente mudou (evita flicker!)
+      if (!bufferChanged && !sizeChanged) {
+        if (forceRender) {
+          render();
+        }
+        return;
+      }
+
+      if (bufferChanged) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
       const oldHorizon = s.height - s.groundHeight;
       const layout = computeLayout(width, height);
       const ratioY = oldHorizon > 0 ? layout.horizonY / oldHorizon : 1;
@@ -693,13 +891,17 @@ export default function VooMaluco(props: GameProps) {
           Math.min(layout.horizonY - s.playerSize * 0.5, s.playerY * ratioY)
         );
       }
+
+      // Redesenha no mesmo tick para nunca exibir frame vazio após resize
+      render();
     };
 
-    resize();
-    const ro = new ResizeObserver(resize);
+    resize(true);
+    const ro = new ResizeObserver(() => resize(false));
     ro.observe(container);
 
     const update = (dt: number) => {
+      const deps = loopDepsRef.current;
       const s = engineRef.current;
       const horizonY = s.height - s.groundHeight;
 
@@ -759,7 +961,7 @@ export default function VooMaluco(props: GameProps) {
 
       // Velocidade horizontal do cenário (ajustada para celular retrato e paisagem)
       const layout = computeLayout(s.width, s.height);
-      const speedFactor = getSpeedFactor(s.score);
+      const speedFactor = deps.getSpeedFactor(s.score);
       const baseSpeed = 235 * speedFactor * layout.horizScale;
 
       if (s.phase === 'ready') {
@@ -781,13 +983,14 @@ export default function VooMaluco(props: GameProps) {
       if (s.invincibleTimer > 0) s.invincibleTimer = Math.max(0, s.invincibleTimer - dt);
       if (s.scareCooldown > 0) s.scareCooldown = Math.max(0, s.scareCooldown - dt);
       if (s.expressionHoldTimer > 0) s.expressionHoldTimer = Math.max(0, s.expressionHoldTimer - dt);
+      if (s.scareHoldTimer > 0) s.scareHoldTimer = Math.max(0, s.scareHoldTimer - dt);
       if (s.happyBoostTimer > 0) s.happyBoostTimer = Math.max(0, s.happyBoostTimer - dt);
 
       s.scroll += baseSpeed * dt;
 
       // Física vertical do jogador proporcional à altura real da tela
-      const gravity = (isEasy ? 940 : 1260) * layout.gravityScale;
-      const maxFallVy = (isEasy ? 540 : 690) * layout.gravityScale;
+      const gravity = (deps.isEasy ? 940 : 1260) * layout.gravityScale;
+      const maxFallVy = (deps.isEasy ? 540 : 690) * layout.gravityScale;
 
       s.vy = Math.min(maxFallVy, s.vy + gravity * dt);
       s.playerY += s.vy * dt;
@@ -801,9 +1004,9 @@ export default function VooMaluco(props: GameProps) {
       // Spawn de obstáculos
       s.spawnTimer -= dt;
       if (s.spawnTimer <= 0) {
-        spawnObstacle(s, 0);
-        const minInterval = isEasy ? 1.88 : 1.18;
-        const baseInterval = isEasy ? 2.48 : 1.72;
+        deps.spawnObstacle(s, 0);
+        const minInterval = deps.isEasy ? 1.88 : 1.18;
+        const baseInterval = deps.isEasy ? 2.48 : 1.72;
         s.spawnTimer = Math.max(minInterval, baseInterval / Math.max(0.82, speedFactor * 0.92));
       }
 
@@ -822,7 +1025,7 @@ export default function VooMaluco(props: GameProps) {
           s.score += 1;
           s.combo += 1;
           s.happyBoostTimer = 0.45;
-          if (s.invincibleTimer <= 0) {
+          if (s.invincibleTimer <= 0 && s.scareHoldTimer <= 0) {
             s.expression = 'feliz';
           }
 
@@ -832,7 +1035,7 @@ export default function VooMaluco(props: GameProps) {
               : s.combo > 0 && s.combo % 3 === 0
                 ? 'BOOOA!'
                 : '+1';
-          addFloatingText(
+          deps.addFloatingText(
             s,
             s.playerX + 18,
             s.playerY - 40,
@@ -849,11 +1052,11 @@ export default function VooMaluco(props: GameProps) {
           ) {
             s.beatRecordNotified = true;
             playSoundRef.current('win');
-            addFloatingText(s, s.width * 0.5, 92, 'NOVO RECORDE! 🏆', '#fde047', 1.35);
-            spawnParticles(s, s.playerX, s.playerY, 16, palette.particleColors, 'star', 1.15);
+            deps.addFloatingText(s, s.width * 0.5, 118, 'NOVO RECORDE! 🏆', '#fde047', 1.35);
+            deps.spawnParticles(s, s.playerX, s.playerY, 16, deps.palette.particleColors, 'star', 1.15);
           }
 
-          syncHud(s);
+          deps.syncHud(s);
         }
 
         // Checagem de proximidade ("susto"!) e colisão
@@ -865,7 +1068,7 @@ export default function VooMaluco(props: GameProps) {
         const hitBot = withinX && s.playerY + hitRadius > botTop;
 
         if (hitTop || hitBot) {
-          triggerCrash(s, obs, 'obstacle');
+          deps.triggerCrash(s, obs, 'obstacle');
           break;
         }
 
@@ -881,7 +1084,7 @@ export default function VooMaluco(props: GameProps) {
             obs.scaredForThis = true;
             s.scareCooldown = 1.9;
             playSoundRef.current('scare');
-            addFloatingText(s, s.playerX + 10, s.playerY - 46, 'UFA!', '#fef08a', 0.95);
+            deps.addFloatingText(s, s.playerX + 10, s.playerY - 46, 'UFA!', '#fef08a', 0.95);
           }
         }
 
@@ -905,9 +1108,10 @@ export default function VooMaluco(props: GameProps) {
             s.happyBoostTimer = 0.5;
             if (s.invincibleTimer <= 0) {
               s.expression = 'feliz';
+              s.scareHoldTimer = 0;
             }
             playSoundRef.current('coin');
-            spawnParticles(
+            deps.spawnParticles(
               s,
               coin.x,
               coin.y,
@@ -916,7 +1120,7 @@ export default function VooMaluco(props: GameProps) {
               'star',
               0.95
             );
-            addFloatingText(
+            deps.addFloatingText(
               s,
               coin.x,
               coin.y - 18,
@@ -924,7 +1128,7 @@ export default function VooMaluco(props: GameProps) {
               '#fde047',
               coin.value > 1 ? 1.18 : 1
             );
-            syncHud(s);
+            deps.syncHud(s);
           }
         }
 
@@ -941,11 +1145,11 @@ export default function VooMaluco(props: GameProps) {
       }
       if (s.playerY + hitRadius >= horizonY) {
         s.playerY = horizonY - hitRadius;
-        triggerCrash(s, null, 'ground');
+        deps.triggerCrash(s, null, 'ground');
       }
 
-      // Queda rápida ou muito perto do teto/chão -> susto!
-      const fallingFast = s.vy > (isEasy ? 360 : 410);
+      // Queda rápida ou muito perto do teto/chão -> susto com histerese (0.35s)!
+      const fallingFast = s.vy > (deps.isEasy ? 360 : 410);
       const nearGround = horizonY - s.playerY < s.playerSize * 1.15;
       const nearCeiling = s.playerY < s.playerSize * 0.85;
 
@@ -955,161 +1159,18 @@ export default function VooMaluco(props: GameProps) {
           // Mantém expressão temporária (ex.: após bater no modo fácil)
         } else if (isNearDanger || fallingFast || nearGround || nearCeiling) {
           s.expression = 'susto';
+          s.scareHoldTimer = 0.35;
           if ((fallingFast || nearGround) && s.scareCooldown <= 0 && s.invincibleTimer <= 0) {
             s.scareCooldown = 2.2;
             playSoundRef.current('scare');
           }
-        } else {
+        } else if (s.scareHoldTimer <= 0) {
           s.expression = 'feliz';
         }
         if (prevExpr !== s.expression) {
-          syncHud(s);
+          deps.syncHud(s);
         }
       }
-    };
-
-    const render = () => {
-      const s = engineRef.current;
-      const { width, height, groundHeight, scroll, time } = s;
-      const horizonY = height - groundHeight;
-
-      ctx.save();
-      if (s.shakeTimer > 0) {
-        const intensity = s.shakeMagnitude * (s.shakeTimer / 0.26);
-        const sx = (Math.random() - 0.5) * intensity * 2;
-        const sy = (Math.random() - 0.5) * intensity * 2;
-        ctx.translate(sx, sy);
-      }
-
-      // 1. Cenário temático em parallax
-      drawThemeBackground(ctx, themeId, width, height, groundHeight, scroll, time);
-
-      // 2. Obstáculos temáticos
-      for (const obs of s.obstacles) {
-        drawThemeObstacle(ctx, themeId, obs, horizonY, time);
-      }
-
-      // 3. Moedas / anéis dourados flutuantes
-      for (const coin of s.coinItems) {
-        if (!coin.collected) {
-          drawCollectibleCoin(ctx, themeId, coin.x, coin.y, coin.radius, time);
-        }
-      }
-
-      // 4. Chão temático
-      drawThemeGround(ctx, themeId, width, height, groundHeight, scroll);
-
-      // 5. Partículas atrás/ao redor do personagem
-      for (const p of s.particles) {
-        const progress = p.life / p.maxLife;
-        const alpha = Math.max(0, 1 - progress);
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = p.color;
-        if (p.shape === 'star') {
-          ctx.translate(p.x, p.y);
-          ctx.rotate(progress * 5);
-          ctx.beginPath();
-          for (let i = 0; i < 5; i++) {
-            const ang = (i * Math.PI * 2) / 5;
-            const inner = ang + Math.PI / 5;
-            const r = p.size * (1 - progress * 0.3);
-            if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
-            else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
-            ctx.lineTo(Math.cos(inner) * r * 0.45, Math.sin(inner) * r * 0.45);
-          }
-          ctx.closePath();
-          ctx.fill();
-        } else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * (p.shape === 'puff' ? 1 + progress * 0.5 : 1 - progress * 0.35), 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // 6. Personagem com expressão em tempo real + capa colorida
-      const blinkSkip =
-        s.invincibleTimer > 0 && Math.floor(s.invincibleTimer * 14) % 2 === 0;
-
-      if (!blinkSkip) {
-        // Sombra suave no chão
-        const distGround = Math.max(0, horizonY - s.playerY);
-        const shadowScale = Math.max(0.28, 1 - distGround / Math.max(220, horizonY));
-        ctx.save();
-        ctx.fillStyle = `rgba(15, 23, 42, ${(0.22 * shadowScale).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.ellipse(s.playerX, horizonY + 8, s.playerSize * 0.42 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Brilho alegre quando pega moeda ou pula
-        if (s.happyBoostTimer > 0 && s.phase === 'playing') {
-          ctx.save();
-          ctx.globalAlpha = Math.min(0.45, s.happyBoostTimer);
-          const aura = ctx.createRadialGradient(
-            s.playerX,
-            s.playerY,
-            s.playerSize * 0.25,
-            s.playerX,
-            s.playerY,
-            s.playerSize * 0.85
-          );
-          aura.addColorStop(0, '#fef08a');
-          aura.addColorStop(1, 'rgba(254, 240, 138, 0)');
-          ctx.fillStyle = aura;
-          ctx.beginPath();
-          ctx.arc(s.playerX, s.playerY, s.playerSize * 0.85, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-
-        drawCharacterOnCanvas(ctx, {
-          characterId: character,
-          expression: s.expression,
-          x: s.playerX,
-          y: s.playerY,
-          size: s.playerSize,
-          angle: s.angle,
-          animTime: s.time * (s.phase === 'playing' ? 1.5 : 0.9),
-          showBody: true,
-          capeColor: charMeta?.primaryColor || palette.capeFallback,
-          facing: 1,
-        });
-
-        // Estrelinhas girando na derrota
-        if (s.phase === 'dying') {
-          drawSpinningStars(
-            ctx,
-            s.playerX,
-            s.playerY - s.playerSize * 0.62,
-            s.playerSize * 0.45,
-            s.time
-          );
-        }
-      }
-
-      // 7. Textos flutuantes (+1, +2, UFA!, BOOOA!)
-      for (const ft of s.floatingTexts) {
-        const progress = ft.life / ft.maxLife;
-        const alpha = progress < 0.7 ? 1 : Math.max(0, 1 - (progress - 0.7) / 0.3);
-        const popScale = progress < 0.15 ? 0.7 + (progress / 0.15) * 0.45 : 1.05;
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(ft.x, ft.y);
-        ctx.scale(ft.scale * popScale, ft.scale * popScale);
-        ctx.font = '800 22px "Fredoka", "Baloo 2", system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
-        ctx.strokeText(ft.text, 0, 0);
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, 0, 0);
-        ctx.restore();
-      }
-
-      ctx.restore();
     };
 
     lastFrameRef.current = performance.now();
@@ -1137,20 +1198,7 @@ export default function VooMaluco(props: GameProps) {
       canvas.removeEventListener('touchmove', preventTouchMove);
       ro.disconnect();
     };
-  }, [
-    addFloatingText,
-    charMeta?.primaryColor,
-    character,
-    getSpeedFactor,
-    isEasy,
-    palette.capeFallback,
-    palette.particleColors,
-    spawnObstacle,
-    spawnParticles,
-    syncHud,
-    themeId,
-    triggerCrash,
-  ]);
+  }, []);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.preventDefault();
@@ -1164,6 +1212,7 @@ export default function VooMaluco(props: GameProps) {
       className="relative h-full w-full min-h-0 overflow-hidden select-none rounded-none"
       style={{
         fontFamily: '"Fredoka", "Baloo 2", system-ui, sans-serif',
+        backgroundColor: palette.skyTop,
         touchAction: 'none',
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none',
@@ -1178,6 +1227,10 @@ export default function VooMaluco(props: GameProps) {
           touchAction: 'none',
           WebkitUserSelect: 'none',
           WebkitTouchCallout: 'none',
+          transform: 'translateZ(0)',
+          WebkitTransform: 'translateZ(0)',
+          backfaceVisibility: 'hidden',
+          WebkitBackfaceVisibility: 'hidden',
         }}
         aria-label="Área do jogo Voo Maluco"
       />
@@ -1186,7 +1239,7 @@ export default function VooMaluco(props: GameProps) {
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[calc(max(0.5rem,env(safe-area-inset-top))+50px)] sm:px-4">
         {/* Esquerda: Corações e Moedas */}
         <div className="flex flex-col gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-0.5 sm:gap-1 rounded-full border-2 border-white bg-slate-900/45 px-2.5 py-1 sm:px-3 sm:py-1.5 backdrop-blur-sm shadow-md">
+          <div className="flex items-center gap-0.5 sm:gap-1 rounded-full border-2 border-white bg-slate-900/65 px-2.5 py-1 sm:px-3 sm:py-1.5 shadow-md">
             {Array.from({ length: maxLives }).map((_, idx) => (
               <span key={idx}>{drawHeartIcon(idx < hud.lives)}</span>
             ))}
@@ -1205,7 +1258,7 @@ export default function VooMaluco(props: GameProps) {
 
         {/* Centro: Pontuação grande */}
         <div className="flex flex-col items-center">
-          <div className="flex items-center gap-1.5 sm:gap-2 rounded-3xl border-[3px] border-white bg-slate-900/45 px-4 py-1 sm:px-5 sm:py-1.5 text-3xl font-extrabold leading-none text-white backdrop-blur-sm shadow-lg sm:text-5xl">
+          <div className="flex items-center gap-1.5 sm:gap-2 rounded-3xl border-[3px] border-white bg-slate-900/65 px-4 py-1 sm:px-5 sm:py-1.5 text-3xl font-extrabold leading-none text-white shadow-lg sm:text-5xl">
             {hud.newBest && <span className="text-xl sm:text-3xl">👑</span>}
             <span>{hud.score}</span>
           </div>
@@ -1256,7 +1309,7 @@ export default function VooMaluco(props: GameProps) {
           <div className="animate-bounce rounded-full border-[4px] border-white bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 px-5 py-2.5 text-lg font-extrabold text-white shadow-xl sm:px-6 sm:py-3 sm:text-2xl">
             Toque para voar!
           </div>
-          <div className="mt-2 rounded-full bg-slate-900/50 px-3.5 py-1 text-xs font-semibold text-white backdrop-blur-sm sm:px-4 sm:text-sm">
+          <div className="mt-2 rounded-full bg-slate-900/65 px-3.5 py-1 text-xs font-semibold text-white sm:px-4 sm:text-sm">
             {isEasy
               ? `Vai, ${playerName}! 3 corações no Modo Fácil ⭐`
               : `Boa sorte, ${playerName}! Moedas em 2x 🔥`}
@@ -1268,7 +1321,7 @@ export default function VooMaluco(props: GameProps) {
       {hud.phase === 'paused' && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute inset-0 flex items-center justify-center overflow-y-auto bg-slate-900/45 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm"
+          className="absolute inset-0 flex items-center justify-center overflow-y-auto bg-slate-900/65 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           <div className="my-auto flex w-full max-w-xs flex-col items-center gap-2.5 rounded-3xl border-[4px] border-white bg-gradient-to-b from-sky-100 to-white p-4 text-center shadow-2xl sm:gap-3 sm:p-6">
             <div className="text-2xl font-extrabold text-sky-700 sm:text-3xl">Pausado ⏸️</div>
