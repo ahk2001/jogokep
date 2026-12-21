@@ -20,7 +20,8 @@ import { drawItem, drawSlicedHalf } from './cortaTudo/drawItems';
 const EASY_DURATION = 60;
 const CHALLENGE_LIVES = 3;
 const COMBO_WINDOW = 0.65;
-const TRAIL_MAX_AGE = 0.22;
+const TRAIL_MAX_AGE = 0.18;
+const MAX_TRAIL_POINTS = 22;
 const SCARE_SOUND_COOLDOWN = 2.0;
 
 const GOOD_ITEM_KINDS: ItemKind[] = [
@@ -256,25 +257,36 @@ export default function CortaTudo({
     const container = containerRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     const sim = simRef.current;
+    let cachedRect: DOMRect = canvas.getBoundingClientRect();
 
     const updateSize = () => {
       const rect = container.getBoundingClientRect();
+      cachedRect = canvas.getBoundingClientRect();
       const w = Math.max(280, Math.floor(rect.width));
       const h = Math.max(260, Math.floor(rect.height));
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      sim.width = w;
-      sim.height = h;
-      sim.dpr = dpr;
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      setIsCompact(w < 540 || h < 460);
+      const targetW = Math.floor(w * dpr);
+      const targetH = Math.floor(h * dpr);
+      const bufferChanged = canvas.width !== targetW || canvas.height !== targetH;
+      const sizeChanged = sim.width !== w || sim.height !== h || sim.dpr !== dpr;
+
+      if (bufferChanged || sizeChanged) {
+        sim.width = w;
+        sim.height = h;
+        sim.dpr = dpr;
+        if (bufferChanged) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+          canvas.style.width = `${w}px`;
+          canvas.style.height = `${h}px`;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        setIsCompact(w < 540 || h < 460);
+      }
     };
 
     const getGravity = (h: number, elapsedPlay: number) => {
@@ -291,11 +303,10 @@ export default function CortaTudo({
     const getCoinTarget = () => {
       const badge = coinBadgeRef.current;
       if (!badge) return { x: sim.width * 0.35, y: 34 };
-      const cRect = canvas.getBoundingClientRect();
       const bRect = badge.getBoundingClientRect();
       return {
-        x: bRect.left - cRect.left + bRect.width * 0.5,
-        y: bRect.top - cRect.top + bRect.height * 0.5,
+        x: bRect.left - cachedRect.left + bRect.width * 0.5,
+        y: bRect.top - cachedRect.top + bRect.height * 0.5,
       };
     };
 
@@ -740,19 +751,21 @@ export default function CortaTudo({
       const dx = x2 - x1;
       const dy = y2 - y1;
       const dist = Math.hypot(dx, dy);
-      if (dist < 2) return;
+      if (dist < 1) return;
       const sliceAngle = Math.atan2(dy, dx);
-      const hitboxMult = isEasy ? 1.28 : 1.14;
+      const goodHitboxMult = isEasy ? 1.45 : 1.28;
+      const bombHitboxMult = 0.95;
 
       for (const item of sim.items) {
         if (item.sliced) continue;
         const dSq = distPointToSegmentSq(item.x, item.y, x1, y1, x2, y2);
-        const hitR = item.radius * hitboxMult;
+        const mult = item.kind === 'bomba' ? bombHitboxMult : goodHitboxMult;
+        const hitR = item.radius * mult;
         if (dSq <= hitR * hitR) {
           handleSliceItem(item, sliceAngle);
         } else if (item.kind === 'bomba') {
           // Near-miss scare reaction!
-          const scareR = item.radius * 2.55;
+          const scareR = item.radius * 2.45;
           if (dSq <= scareR * scareR) {
             triggerScare(true, 'UFA!');
           }
@@ -760,11 +773,24 @@ export default function CortaTudo({
       }
     };
 
-    const getCanvasPos = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
+    const checkInstantTapSlice = (x: number, y: number) => {
+      if (sim.paused || sim.ending) return;
+      const goodHitboxMult = isEasy ? 1.38 : 1.22;
+      for (const item of sim.items) {
+        if (item.sliced || item.kind === 'bomba') continue;
+        const dx = item.x - x;
+        const dy = item.y - y;
+        const hitR = item.radius * goodHitboxMult;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          handleSliceItem(item, -Math.PI / 4);
+        }
+      }
+    };
+
+    const getCanvasPos = (clientX: number, clientY: number) => {
       return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: clientX - cachedRect.left,
+        y: clientY - cachedRect.top,
       };
     };
 
@@ -773,18 +799,18 @@ export default function CortaTudo({
       x: number,
       y: number,
       intensity: number,
-      isDown: boolean
+      isDown: boolean,
+      eventNowSec: number
     ) => {
-      const now = sim.time;
       const prev = sim.pointers.get(pointerId);
-      if (prev && now - prev.t < 0.16) {
+      if (prev && eventNowSec - prev.t < 0.25) {
         const dx = x - prev.x;
         const dy = y - prev.y;
         const moveDist = Math.hypot(dx, dy);
-        if (moveDist >= 3) {
+        if (moveDist >= 1.2) {
           checkSliceSegment(prev.x, prev.y, x, y);
           // Emit tiny spark glitter along fast blade strokes
-          if (moveDist > 12 && Math.random() < 0.72) {
+          if (moveDist > 14 && Math.random() < 0.55) {
             const col =
               theme.trailColors[Math.floor(Math.random() * theme.trailColors.length)];
             sim.particles.push({
@@ -796,7 +822,7 @@ export default function CortaTudo({
               color: col,
               alpha: 0.95,
               life: 0,
-              maxLife: 0.25 + Math.random() * 0.18,
+              maxLife: 0.22 + Math.random() * 0.16,
               gravity: 80,
               shape: Math.random() < 0.5 ? 'star' : 'circle',
               rotation: Math.random() * Math.PI * 2,
@@ -811,19 +837,28 @@ export default function CortaTudo({
         pts = [];
         sim.trailsByPointer.set(pointerId, pts);
       }
-      pts.push({ x, y, t: now, intensity });
-      if (pts.length > 36) pts.shift();
-      sim.pointers.set(pointerId, { x, y, t: now, isDown });
+      pts.push({ x, y, t: eventNowSec, intensity });
+      if (pts.length > MAX_TRAIL_POINTS) pts.shift();
+      sim.pointers.set(pointerId, { x, y, t: eventNowSec, isDown });
     };
 
     const onPointerDown = (e: PointerEvent) => {
       if (sim.paused || sim.ending) return;
-      canvas.setPointerCapture?.(e.pointerId);
-      const pos = getCanvasPos(e);
-      sim.pointers.set(e.pointerId, { x: pos.x, y: pos.y, t: sim.time, isDown: true });
+      // Refresh cached rect once per stroke (no layout thrashing during pointermove!)
+      cachedRect = canvas.getBoundingClientRect();
+      try {
+        canvas.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported or already lost
+      }
+      const eventNowSec = performance.now() / 1000;
+      const pos = getCanvasPos(e.clientX, e.clientY);
+      sim.pointers.set(e.pointerId, { x: pos.x, y: pos.y, t: eventNowSec, isDown: true });
       sim.trailsByPointer.set(e.pointerId, [
-        { x: pos.x, y: pos.y, t: sim.time, intensity: 1 },
+        { x: pos.x, y: pos.y, t: eventNowSec, intensity: 1 },
       ]);
+      // Slice good items immediately on direct tap/touchdown!
+      checkInstantTapSlice(pos.x, pos.y);
       if (!sim.hintDismissed) {
         sim.hintDismissed = true;
         setHud((prev) => ({ ...prev, showHint: false }));
@@ -836,29 +871,41 @@ export default function CortaTudo({
       const isDown = existing?.isDown ?? false;
       const isMouseHover = e.pointerType === 'mouse' && !isDown;
       if (!isDown && !isMouseHover) return;
-      const pos = getCanvasPos(e);
-      if (isMouseHover) {
-        const moveDist = existing ? Math.hypot(pos.x - existing.x, pos.y - existing.y) : 99;
-        // Soft hover swipe works smoothly on desktop without holding button
-        const intensity = moveDist > 5 ? 0.92 : 0.45;
-        addTrailAndSlice(e.pointerId, pos.x, pos.y, intensity, false);
-      } else {
-        addTrailAndSlice(e.pointerId, pos.x, pos.y, 1, true);
+
+      // Process all coalesced 60–120Hz touch samples in a single frame
+      const events =
+        typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      const sampleList = events && events.length > 0 ? events : [e];
+      const baseNowSec = performance.now() / 1000;
+
+      for (let i = 0; i < sampleList.length; i++) {
+        const sample = sampleList[i];
+        const pos = getCanvasPos(sample.clientX, sample.clientY);
+        if (isMouseHover) {
+          const prevPtr = sim.pointers.get(e.pointerId);
+          const moveDist = prevPtr
+            ? Math.hypot(pos.x - prevPtr.x, pos.y - prevPtr.y)
+            : 99;
+          const intensity = moveDist > 4 ? 0.94 : 0.5;
+          addTrailAndSlice(e.pointerId, pos.x, pos.y, intensity, false, baseNowSec);
+        } else {
+          addTrailAndSlice(e.pointerId, pos.x, pos.y, 1, true, baseNowSec);
+        }
       }
     };
 
     const endPointer = (e: PointerEvent) => {
       sim.pointers.delete(e.pointerId);
-      // Keep the trail points fading out gracefully instead of snapping away
       const pts = sim.trailsByPointer.get(e.pointerId);
       if (pts && pts.length === 0) {
         sim.trailsByPointer.delete(e.pointerId);
       }
     };
 
-    // Block iOS Safari back-swipe, bounce scroll, and Android pull-to-refresh on canvas
-    const preventTouchGesture = (e: TouchEvent) => {
-      e.preventDefault();
+    // Keep touchstart FREE of preventDefault() so iOS/Android fire pointerdown immediately;
+    // block page scroll/bounce strictly in touchmove.
+    const preventTouchMove = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -866,15 +913,14 @@ export default function CortaTudo({
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('pointerleave', endPointer);
-    canvas.addEventListener('touchstart', preventTouchGesture, { passive: false });
-    canvas.addEventListener('touchmove', preventTouchGesture, { passive: false });
+    canvas.addEventListener('touchmove', preventTouchMove, { passive: false });
 
     // Start animation loop
     let rafId = 0;
     let lastTs = performance.now();
 
     const drawBladeTrail = () => {
-      const now = sim.time;
+      const nowSec = performance.now() / 1000;
       if (sim.trailsByPointer.size === 0) return;
 
       ctx.save();
@@ -882,39 +928,31 @@ export default function CortaTudo({
       ctx.lineJoin = 'round';
 
       let trailIdx = 0;
-      for (const pts of sim.trailsByPointer.values()) {
+      for (const [pointerId, pts] of sim.trailsByPointer.entries()) {
         if (pts.length < 2) {
           trailIdx++;
           continue;
         }
+        const liveTip = sim.pointers.get(pointerId);
         const colorOffset = trailIdx * 1.7;
-        // Draw multi-layered glowing neon rainbow segments per finger
+        // Fast 2-layer glowing neon blade per finger (stays glued to fingertip)
         for (let i = 1; i < pts.length; i++) {
           const p0 = pts[i - 1];
           const p1 = pts[i];
-          const age = now - p1.t;
-          if (age > TRAIL_MAX_AGE || p1.t - p0.t > 0.16) continue;
-          const lifeFrac = 1 - age / TRAIL_MAX_AGE;
-          const taper = lifeFrac * (0.45 + 0.55 * (i / pts.length)) * p1.intensity;
+          const age = nowSec - p1.t;
+          if (age > TRAIL_MAX_AGE || p1.t - p0.t > 0.25) continue;
+          const lifeFrac = Math.max(0, 1 - age / TRAIL_MAX_AGE);
+          const taper = lifeFrac * (0.4 + 0.6 * (i / pts.length)) * p1.intensity;
 
           const color =
             theme.trailColors[
-              Math.floor((i * 0.7 + now * 14 + colorOffset) % theme.trailColors.length)
+              Math.floor((i * 0.8 + nowSec * 14 + colorOffset) % theme.trailColors.length)
             ];
 
-          // Outer neon aura
+          // Vivid neon blade aura/core
           ctx.strokeStyle = color;
-          ctx.globalAlpha = lifeFrac * 0.45 * p1.intensity;
-          ctx.lineWidth = Math.max(2, 24 * taper);
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
-          ctx.stroke();
-
-          // Vivid blade core
-          ctx.strokeStyle = color;
-          ctx.globalAlpha = lifeFrac * 0.92 * p1.intensity;
-          ctx.lineWidth = Math.max(1.5, 11 * taper);
+          ctx.globalAlpha = lifeFrac * 0.85 * p1.intensity;
+          ctx.lineWidth = Math.max(2, 18 * taper);
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
@@ -923,11 +961,25 @@ export default function CortaTudo({
           // Crisp bright white inner edge
           ctx.strokeStyle = '#ffffff';
           ctx.globalAlpha = lifeFrac * 0.98 * p1.intensity;
-          ctx.lineWidth = Math.max(1, 4.5 * taper);
+          ctx.lineWidth = Math.max(1, 5.5 * taper);
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
+        }
+
+        // Connect live tip immediately so the blade never lags behind the finger
+        if (liveTip && pts.length > 0) {
+          const tail = pts[pts.length - 1];
+          if (Math.hypot(liveTip.x - tail.x, liveTip.y - tail.y) > 0.5) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(tail.x, tail.y);
+            ctx.lineTo(liveTip.x, liveTip.y);
+            ctx.stroke();
+          }
         }
         trailIdx++;
       }
@@ -1002,9 +1054,10 @@ export default function CortaTudo({
         sim.coinPulse = Math.max(0, sim.coinPulse - dt * 4);
         sim.scorePulse = Math.max(0, sim.scorePulse - dt * 4);
 
-        // Trim old trail points across all active multi-touch pointers
+        // Trim old trail points using real-time monotonic clock matching pointer timestamps
+        const nowSec = performance.now() / 1000;
         for (const [pointerId, pts] of sim.trailsByPointer.entries()) {
-          while (pts.length > 0 && sim.time - pts[0].t > TRAIL_MAX_AGE) {
+          while (pts.length > 0 && nowSec - pts[0].t > TRAIL_MAX_AGE) {
             pts.shift();
           }
           if (pts.length === 0 && !sim.pointers.has(pointerId)) {
@@ -1342,8 +1395,7 @@ export default function CortaTudo({
       canvas.removeEventListener('pointerup', endPointer);
       canvas.removeEventListener('pointercancel', endPointer);
       canvas.removeEventListener('pointerleave', endPointer);
-      canvas.removeEventListener('touchstart', preventTouchGesture);
-      canvas.removeEventListener('touchmove', preventTouchGesture);
+      canvas.removeEventListener('touchmove', preventTouchMove);
       if (sim.gameoverTimeoutId !== null) {
         window.clearTimeout(sim.gameoverTimeoutId);
       }
@@ -1364,14 +1416,15 @@ export default function CortaTudo({
     <div
       ref={containerRef}
       onContextMenu={(e) => e.preventDefault()}
-      className="relative h-full w-full flex-1 min-h-0 overflow-hidden select-none bg-amber-950"
+      className="relative h-full w-full flex-1 min-h-0 overflow-hidden select-none"
       style={{
+        backgroundColor: theme.bgMid,
         touchAction: 'none',
         WebkitTouchCallout: 'none',
         WebkitUserSelect: 'none',
       }}
     >
-      {/* 60fps Game Canvas */}
+      {/* 60fps Game Canvas (GPU-accelerated, zero alpha blending overhead) */}
       <canvas
         ref={canvasRef}
         onContextMenu={(e) => e.preventDefault()}
@@ -1380,6 +1433,8 @@ export default function CortaTudo({
           touchAction: 'none',
           WebkitTouchCallout: 'none',
           WebkitUserSelect: 'none',
+          transform: 'translateZ(0)',
+          backfaceVisibility: 'hidden',
         }}
       />
 
@@ -1435,7 +1490,7 @@ export default function CortaTudo({
         {/* Center/Right: Timer (Easy) or Hearts (Challenge) + Pause */}
         <div className="flex items-center gap-1.5 sm:gap-2">
           {isEasy ? (
-            <div className="flex items-center gap-1.5 sm:gap-2 rounded-full border-[3px] border-white bg-slate-900/75 px-2.5 sm:px-3 py-1 sm:py-1.5 backdrop-blur-sm shadow-lg">
+            <div className="flex items-center gap-1.5 sm:gap-2 rounded-full border-[3px] border-white bg-slate-900/75 px-2.5 sm:px-3 py-1 sm:py-1.5 shadow-lg">
               <span className="text-base sm:text-lg leading-none">
                 {hud.timeLeft <= 10 ? '⏰' : '⏱️'}
               </span>
@@ -1463,7 +1518,7 @@ export default function CortaTudo({
             </div>
           ) : (
             <div
-              className="flex items-center gap-0.5 sm:gap-1 rounded-full border-[3px] border-white bg-slate-900/75 px-2 sm:px-3 py-1 sm:py-1.5 backdrop-blur-sm shadow-lg"
+              className="flex items-center gap-0.5 sm:gap-1 rounded-full border-[3px] border-white bg-slate-900/75 px-2 sm:px-3 py-1 sm:py-1.5 shadow-lg"
               aria-label={`Vidas: ${hud.lives}`}
             >
               {Array.from({ length: CHALLENGE_LIVES }).map((_, idx) => (
@@ -1498,7 +1553,7 @@ export default function CortaTudo({
       {/* Subtle Best Score Pill */}
       {bestScore > 0 && (
         <div
-          className="pointer-events-none absolute z-10 rounded-full border-2 border-white/70 bg-black/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 backdrop-blur-xs"
+          className="pointer-events-none absolute z-10 rounded-full border-2 border-white/70 bg-black/55 px-2.5 py-0.5 text-[11px] font-bold text-amber-200"
           style={{
             top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 104px)',
             left: 'max(0.6rem, env(safe-area-inset-left))',
@@ -1539,7 +1594,7 @@ export default function CortaTudo({
             </div>
           )}
           <div
-            className={`relative rounded-full bg-white/20 p-0.5 sm:p-1 backdrop-blur-xs transition-all duration-200 ${avatarContainerAnim}`}
+            className={`relative rounded-full bg-white/30 p-0.5 sm:p-1 transition-all duration-200 ${avatarContainerAnim}`}
           >
             <CharacterAvatar
               characterId={character}
@@ -1558,14 +1613,14 @@ export default function CortaTudo({
             )}
           </div>
         </div>
-        <div className="mb-1 hidden sm:block rounded-full border-2 border-white/80 bg-slate-900/65 px-2.5 py-0.5 text-xs font-extrabold text-white backdrop-blur-xs">
+        <div className="mb-1 hidden sm:block rounded-full border-2 border-white/80 bg-slate-900/75 px-2.5 py-0.5 text-xs font-extrabold text-white">
           {playerName}
         </div>
       </div>
 
       {/* Mode Badge (bottom-right, subtle with safe-area) */}
       <div
-        className="pointer-events-none absolute z-10 rounded-full border-2 border-white/80 bg-slate-900/60 px-2.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-white/95 backdrop-blur-xs"
+        className="pointer-events-none absolute z-10 rounded-full border-2 border-white/80 bg-slate-900/70 px-2.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-white/95"
         style={{
           bottom: 'max(0.65rem, env(safe-area-inset-bottom))',
           right: 'max(0.65rem, env(safe-area-inset-right))',
