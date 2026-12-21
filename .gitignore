@@ -1,0 +1,30 @@
+# Dependências e build
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Ambiente e logs
+.env
+.env.*
+!.env.example
+*.local
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Sistema e editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Deploy local
+.vercel/
+.netlify/
+
+# Pasta original duplicada (os 9 rostos já estão em public/assets/rostos/)
+crianças/

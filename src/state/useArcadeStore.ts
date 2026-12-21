@@ -1,0 +1,410 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ArcadeState,
+  CharacterId,
+  ChildId,
+  Difficulty,
+  GameId,
+  GameMeta,
+  HighScoreEntry,
+} from '../types/arcade';
+import { CHARACTERS, CHILD_IDS } from '../utils/assets';
+
+export const STORAGE_KEY = 'arcade-familia-v1';
+
+export const ALL_CHARACTER_IDS: CharacterId[] = [
+  'kennedy',
+  'eloa',
+  'pietro',
+  'steve',
+  'cr7',
+  'sonic',
+  'spiderman',
+  'barbie',
+  'stitch',
+  'elsa',
+  'unicornio',
+];
+
+export const GAME_IDS: GameId[] = [
+  'voo-maluco',
+  'corrida-turbo',
+  'corre-corre',
+  'corta-tudo',
+];
+
+export const GAMES_META: GameMeta[] = [
+  {
+    id: 'voo-maluco',
+    title: 'Voo Maluco',
+    subtitle: 'Desvie dos obstáculos e pegue moedas no ar!',
+    emoji: '🪶',
+    badge: 'FLAPPY',
+    gradient: 'from-sky-400 via-cyan-400 to-emerald-400',
+    shadowColor: 'shadow-cyan-700/30',
+    borderColor: 'border-white',
+    accentBg: 'bg-cyan-600',
+    controlsHint: 'Toque / Espaço',
+  },
+  {
+    id: 'corrida-turbo',
+    title: 'Corrida Turbo',
+    subtitle: 'Corra nas 3 faixas, pule e colete prêmios!',
+    emoji: '🏎️',
+    badge: '3 FAIXAS',
+    gradient: 'from-orange-400 via-amber-400 to-rose-500',
+    shadowColor: 'shadow-orange-700/30',
+    borderColor: 'border-white',
+    accentBg: 'bg-orange-600',
+    controlsHint: '← ↑ → ou Deslizar',
+  },
+  {
+    id: 'corre-corre',
+    title: 'Corre-Corre',
+    subtitle: 'Velocidade máxima com molas e anéis dourados!',
+    emoji: '⚡',
+    badge: 'SONIC',
+    gradient: 'from-blue-500 via-indigo-500 to-violet-500',
+    shadowColor: 'shadow-indigo-800/30',
+    borderColor: 'border-white',
+    accentBg: 'bg-indigo-600',
+    controlsHint: 'Pular / Duplo Pulo',
+  },
+  {
+    id: 'corta-tudo',
+    title: 'Corta-Tudo',
+    subtitle: 'Deslize para fatiar frutas, estrelas e fazer combos!',
+    emoji: '🍉',
+    badge: 'NINJA',
+    gradient: 'from-pink-500 via-fuchsia-500 to-purple-500',
+    shadowColor: 'shadow-fuchsia-800/30',
+    borderColor: 'border-white',
+    accentBg: 'bg-pink-600',
+    controlsHint: 'Deslizar o dedo',
+  },
+];
+
+export const DEFAULT_COSTS: Record<CharacterId, number> = {
+  kennedy: 0,
+  eloa: 0,
+  pietro: 0,
+  steve: 40,
+  cr7: 60,
+  sonic: 60,
+  spiderman: 80,
+  barbie: 60,
+  stitch: 50,
+  elsa: 70,
+  unicornio: 50,
+};
+
+function createEmptyByGame(): Record<GameId, HighScoreEntry[]> {
+  return {
+    'voo-maluco': [],
+    'corrida-turbo': [],
+    'corre-corre': [],
+    'corta-tudo': [],
+  };
+}
+
+function createEmptyByChild(): Record<ChildId, Record<GameId, number>> {
+  const emptyGames = (): Record<GameId, number> => ({
+    'voo-maluco': 0,
+    'corrida-turbo': 0,
+    'corre-corre': 0,
+    'corta-tudo': 0,
+  });
+  return {
+    kennedy: emptyGames(),
+    eloa: emptyGames(),
+    pietro: emptyGames(),
+  };
+}
+
+export function createInitialState(): ArcadeState {
+  return {
+    player: 'kennedy',
+    character: 'kennedy',
+    difficulty: 'easy',
+    coins: 50,
+    unlockedCharacters: ['kennedy', 'eloa', 'pietro'],
+    highScores: {
+      byGame: createEmptyByGame(),
+      byChild: createEmptyByChild(),
+    },
+    soundEnabled: true,
+  };
+}
+
+function isChildId(value: unknown): value is ChildId {
+  return typeof value === 'string' && CHILD_IDS.includes(value as ChildId);
+}
+
+function isCharacterId(value: unknown): value is CharacterId {
+  return typeof value === 'string' && ALL_CHARACTER_IDS.includes(value as CharacterId);
+}
+
+function isGameId(value: unknown): value is GameId {
+  return typeof value === 'string' && GAME_IDS.includes(value as GameId);
+}
+
+function sanitizeHighScores(raw: unknown): ArcadeState['highScores'] {
+  const byGame = createEmptyByGame();
+  const byChild = createEmptyByChild();
+
+  if (!raw || typeof raw !== 'object') {
+    return { byGame, byChild };
+  }
+
+  const obj = raw as Record<string, unknown>;
+
+  if (obj.byGame && typeof obj.byGame === 'object') {
+    const rawByGame = obj.byGame as Record<string, unknown>;
+    for (const gid of GAME_IDS) {
+      const list = rawByGame[gid];
+      if (Array.isArray(list)) {
+        byGame[gid] = list
+          .filter((entry): entry is HighScoreEntry => {
+            if (!entry || typeof entry !== 'object') return false;
+            const e = entry as Record<string, unknown>;
+            return (
+              isGameId(e.gameId) &&
+              isChildId(e.player) &&
+              isCharacterId(e.character) &&
+              typeof e.score === 'number' &&
+              Number.isFinite(e.score) &&
+              (e.difficulty === 'easy' || e.difficulty === 'challenge') &&
+              typeof e.date === 'string'
+            );
+          })
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3);
+      }
+    }
+  }
+
+  if (obj.byChild && typeof obj.byChild === 'object') {
+    const rawByChild = obj.byChild as Record<string, unknown>;
+    for (const cid of CHILD_IDS) {
+      const childScores = rawByChild[cid];
+      if (childScores && typeof childScores === 'object') {
+        const cs = childScores as Record<string, unknown>;
+        for (const gid of GAME_IDS) {
+          const val = cs[gid];
+          if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+            byChild[cid][gid] = Math.floor(val);
+          }
+        }
+      }
+    }
+  }
+
+  return { byGame, byChild };
+}
+
+function loadState(): ArcadeState {
+  const fallback = createInitialState();
+  if (typeof window === 'undefined') return fallback;
+
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ArcadeState> | null;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+
+    const unlockedSet = new Set<CharacterId>(['kennedy', 'eloa', 'pietro']);
+    if (Array.isArray(parsed.unlockedCharacters)) {
+      for (const id of parsed.unlockedCharacters) {
+        if (isCharacterId(id)) unlockedSet.add(id);
+      }
+    }
+
+    const player: ChildId = isChildId(parsed.player) ? parsed.player : 'kennedy';
+    const rawChar: CharacterId = isCharacterId(parsed.character) ? parsed.character : player;
+    const character: CharacterId = unlockedSet.has(rawChar) ? rawChar : player;
+    const difficulty: Difficulty = parsed.difficulty === 'challenge' ? 'challenge' : 'easy';
+    const coins =
+      typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) && parsed.coins >= 0
+        ? Math.floor(parsed.coins)
+        : 50;
+    const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
+
+    return {
+      player,
+      character,
+      difficulty,
+      coins,
+      unlockedCharacters: Array.from(unlockedSet),
+      highScores: sanitizeHighScores(parsed.highScores),
+      soundEnabled,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function getCharacterCost(id: CharacterId): number {
+  const meta = CHARACTERS[id];
+  if (meta && typeof meta.cost === 'number') return meta.cost;
+  return DEFAULT_COSTS[id] ?? 0;
+}
+
+export function useArcadeStore() {
+  const [state, setState] = useState<ArcadeState>(() => loadState());
+  const stateRef = useRef<ArcadeState>(state);
+  stateRef.current = state;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Falha silenciosa se localStorage estiver bloqueado/cheio
+    }
+  }, [state]);
+
+  const setPlayer = useCallback((player: ChildId, syncCharacter = true) => {
+    setState((prev) => ({
+      ...prev,
+      player,
+      character: syncCharacter ? player : prev.character,
+    }));
+  }, []);
+
+  const setCharacter = useCallback((character: CharacterId) => {
+    setState((prev) => {
+      if (!prev.unlockedCharacters.includes(character)) return prev;
+      return { ...prev, character };
+    });
+  }, []);
+
+  const setDifficulty = useCallback((difficulty: Difficulty) => {
+    setState((prev) => ({ ...prev, difficulty }));
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }));
+  }, []);
+
+  const setSound = useCallback((enabled: boolean) => {
+    setState((prev) => ({ ...prev, soundEnabled: enabled }));
+  }, []);
+
+  const unlockCharacter = useCallback((id: CharacterId): boolean => {
+    const cost = getCharacterCost(id);
+    const current = stateRef.current;
+    if (current.unlockedCharacters.includes(id)) {
+      setState((prev) => ({ ...prev, character: id }));
+      return true;
+    }
+    if (current.coins < cost) {
+      return false;
+    }
+    setState((prev) => {
+      if (prev.unlockedCharacters.includes(id)) {
+        return { ...prev, character: id };
+      }
+      if (prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        unlockedCharacters: [...prev.unlockedCharacters, id],
+        character: id,
+      };
+    });
+    return true;
+  }, []);
+
+  const unlockAllCharacters = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      unlockedCharacters: [...ALL_CHARACTER_IDS],
+    }));
+  }, []);
+
+  const addBonusCoins = useCallback((amount: number) => {
+    if (amount <= 0) return;
+    setState((prev) => ({ ...prev, coins: prev.coins + Math.floor(amount) }));
+  }, []);
+
+  const recordGameOver = useCallback(
+    (
+      gameId: GameId,
+      score: number,
+      earnedCoins: number
+    ): { isNewRecord: boolean; previousBest: number; finalScore: number; finalCoins: number } => {
+      const finalScore = Math.max(0, Math.floor(score));
+      const finalCoins = Math.max(0, Math.floor(earnedCoins));
+      const current = stateRef.current;
+      const previousBest = current.highScores.byChild[current.player][gameId] ?? 0;
+      const isNewRecord = finalScore > previousBest && finalScore > 0;
+
+      setState((prev) => {
+        const prevBest = prev.highScores.byChild[prev.player][gameId] ?? 0;
+        const nextByChild = {
+          ...prev.highScores.byChild,
+          [prev.player]: {
+            ...prev.highScores.byChild[prev.player],
+            [gameId]: Math.max(prevBest, finalScore),
+          },
+        };
+
+        const currentTop = prev.highScores.byGame[gameId] ?? [];
+        const nextTop = [...currentTop];
+        if (finalScore > 0) {
+          nextTop.push({
+            gameId,
+            player: prev.player,
+            character: prev.character,
+            score: finalScore,
+            difficulty: prev.difficulty,
+            date: new Date().toISOString(),
+          });
+          nextTop.sort((a, b) => b.score - a.score);
+        }
+
+        return {
+          ...prev,
+          coins: prev.coins + finalCoins,
+          highScores: {
+            byGame: {
+              ...prev.highScores.byGame,
+              [gameId]: nextTop.slice(0, 3),
+            },
+            byChild: nextByChild,
+          },
+        };
+      });
+
+      return { isNewRecord, previousBest, finalScore, finalCoins };
+    },
+    []
+  );
+
+  const getBestScore = useCallback(
+    (gameId: GameId, childId?: ChildId): number => {
+      const target = childId ?? state.player;
+      return state.highScores.byChild[target][gameId] ?? 0;
+    },
+    [state.highScores.byChild, state.player]
+  );
+
+  const isUnlocked = useCallback(
+    (id: CharacterId): boolean => state.unlockedCharacters.includes(id),
+    [state.unlockedCharacters]
+  );
+
+  return {
+    state,
+    setPlayer,
+    setCharacter,
+    setDifficulty,
+    toggleSound,
+    setSound,
+    unlockCharacter,
+    unlockAllCharacters,
+    addBonusCoins,
+    recordGameOver,
+    getBestScore,
+    isUnlocked,
+  };
+}

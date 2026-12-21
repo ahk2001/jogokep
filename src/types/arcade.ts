@@ -1,0 +1,110 @@
+export type ChildId = 'kennedy' | 'eloa' | 'pietro';
+
+export type SpecialCharacterId =
+  | 'steve'
+  | 'cr7'
+  | 'sonic'
+  | 'spiderman'
+  | 'barbie'
+  | 'stitch'
+  | 'elsa'
+  | 'unicornio';
+
+export type CharacterId = ChildId | SpecialCharacterId;
+
+export type Expression = 'feliz' | 'susto' | 'derrota';
+
+export type Difficulty = 'easy' | 'challenge';
+
+export type GameId = 'voo-maluco' | 'corrida-turbo' | 'corre-corre' | 'corta-tudo';
+
+export type SoundEffect =
+  | 'jump'
+  | 'coin'
+  | 'slice'
+  | 'scare'
+  | 'gameover'
+  | 'win'
+  | 'unlock'
+  | 'turbo'
+  | 'spring'
+  | 'hit'
+  | 'button';
+
+export type ThemeId =
+  | 'default'
+  | 'minecraft'
+  | 'campo'
+  | 'velocidade'
+  | 'cidade'
+  | 'rosa'
+  | 'praia'
+  | 'gelo'
+  | 'magico';
+
+export interface CharacterMeta {
+  id: CharacterId;
+  name: string;
+  isChild: boolean;
+  cost: number;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  emoji: string;
+  themeLabel: string;
+  themeId: ThemeId;
+}
+
+export interface GameOverResult {
+  score: number;
+  coins: number;
+  reason?: string;
+}
+
+export interface GameProps {
+  player: ChildId;
+  playerName: string;
+  character: CharacterId;
+  difficulty: Difficulty;
+  getFaceUrl: (id: CharacterId, expression: Expression) => string | null;
+  soundEnabled: boolean;
+  playSound: (sfx: SoundEffect) => void;
+  onGameOver: (result: GameOverResult) => void;
+  onExit: () => void;
+  bestScore: number;
+}
+
+export interface HighScoreEntry {
+  gameId: GameId;
+  player: ChildId;
+  character: CharacterId;
+  score: number;
+  difficulty: Difficulty;
+  date: string;
+}
+
+export interface ArcadeState {
+  player: ChildId;
+  character: CharacterId;
+  difficulty: Difficulty;
+  coins: number;
+  unlockedCharacters: CharacterId[];
+  highScores: {
+    byGame: Record<GameId, HighScoreEntry[]>;
+    byChild: Record<ChildId, Record<GameId, number>>;
+  };
+  soundEnabled: boolean;
+}
+
+export interface GameMeta {
+  id: GameId;
+  title: string;
+  subtitle: string;
+  emoji: string;
+  badge: string;
+  gradient: string;
+  shadowColor: string;
+  borderColor: string;
+  accentBg: string;
+  controlsHint: string;
+}

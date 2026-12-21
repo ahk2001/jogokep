@@ -1,0 +1,27 @@
+{
+  "name": "Arcade da Família",
+  "short_name": "Arcade Família",
+  "description": "Portal de jogos divertido para Kennedy, Eloa e Pietro!",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "orientation": "any",
+  "theme_color": "#3B82F6",
+  "background_color": "#38BDF8",
+  "lang": "pt-BR",
+  "categories": ["games", "kids", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
