@@ -389,9 +389,12 @@ export function drawGroundSegments(
   canvasHeight: number,
   theme: CorreCorreTheme,
   time: number,
+  scrollDist: number,
   viewWidth?: number
 ) {
   const tile = 28;
+  const period = tile * 2;
+  const scrollShift = ((scrollDist % period) + period) % period;
   const bottomH = Math.max(80, canvasHeight - groundY + 20);
   const maxX = (viewWidth ?? ctx.canvas.width) + 60;
 
@@ -400,7 +403,9 @@ export function drawGroundSegments(
     const sw = seg.width;
     if (sx + sw < -60 || sx > maxX) continue;
 
-    // Terra com quadriculado clássico estilo Sonic/Green Hill
+    const firstK = Math.floor((sx + scrollShift) / tile);
+
+    // Terra com quadriculado clássico estilo Sonic/Green Hill ancorado no scrollDist
     ctx.save();
     ctx.beginPath();
     ctx.rect(sx, groundY, sw, bottomH);
@@ -409,19 +414,17 @@ export function drawGroundSegments(
     ctx.fillStyle = theme.dirtA;
     ctx.fillRect(sx, groundY, sw, bottomH);
 
-    // Padrão quadriculado ancorado no mundo
-    const startCol = Math.floor(sx / tile) * tile;
+    // Padrão quadriculado acompanhando exatamente o movimento do mundo
     const rows = Math.ceil(bottomH / tile) + 1;
     ctx.fillStyle = theme.dirtB;
-    for (let cx = startCol; cx < sx + sw + tile; cx += tile) {
-      const colIdx = Math.round(cx / tile);
+    for (let k = firstK; k * tile - scrollShift < sx + sw + tile; k++) {
+      const cx = k * tile - scrollShift;
       for (let r = 0; r < rows; r++) {
-        if ((colIdx + r) % 2 === 0) {
+        if (((k + r) & 1) === 0) {
           ctx.fillRect(cx, groundY + r * tile, tile, tile);
         }
       }
     }
-    ctx.restore();
 
     // Faixa superior de grama / piso
     ctx.fillStyle = theme.grassLip;
@@ -430,6 +433,51 @@ export function drawGroundSegments(
     ctx.fillRect(sx, groundY, sw, 14);
     ctx.fillStyle = theme.grassHighlight;
     ctx.fillRect(sx, groundY, sw, 5);
+
+    // Tufinhos/ondas sutis na borda da grama ancorados no scrollDist para reforçar movimento
+    for (let k = firstK; k * tile - scrollShift < sx + sw + tile; k++) {
+      const cx = k * tile - scrollShift;
+      // Recorte ondulado da grama descendo sobre a sombra
+      ctx.fillStyle = theme.grassTop;
+      ctx.beginPath();
+      ctx.moveTo(cx, groundY + 13);
+      ctx.lineTo(cx + tile * 0.5, groundY + 21);
+      ctx.lineTo(cx + tile, groundY + 13);
+      ctx.closePath();
+      ctx.fill();
+
+      // Pontinhos de textura/brilho acompanhando a corrida
+      if ((k & 1) === 0) {
+        ctx.fillStyle = theme.grassHighlight;
+        ctx.fillRect(cx + 5, groundY + 1, 9, 4);
+      } else {
+        ctx.fillStyle = theme.grassLip;
+        ctx.globalAlpha = 0.28;
+        ctx.fillRect(cx + 8, groundY + 8, 7, 3);
+        ctx.globalAlpha = 1;
+      }
+    }
+    ctx.restore();
+
+    // Pequenos tufos acima da grama ancorados no scrollDist (movimento bem perceptível)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sx + 2, groundY - 8, Math.max(0, sw - 4), 10);
+    ctx.clip();
+    for (let k = firstK; k * tile - scrollShift < sx + sw + tile; k++) {
+      if ((k & 1) !== 0) continue;
+      const cx = k * tile - scrollShift;
+      ctx.fillStyle = theme.grassTop;
+      ctx.beginPath();
+      ctx.moveTo(cx + 6, groundY + 1);
+      ctx.lineTo(cx + 9, groundY - 5);
+      ctx.lineTo(cx + 12, groundY + 1);
+      ctx.lineTo(cx + 16, groundY - 4);
+      ctx.lineTo(cx + 19, groundY + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
 
     // Contorno lateral sutil para destacar bordas do abismo
     if (seg.hasGapAfter) {

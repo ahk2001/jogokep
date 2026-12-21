@@ -1446,7 +1446,7 @@ export default function CorreCorre(props: GameProps) {
       drawParallaxHills(ctx, g.width, gy, g.scrollDist, theme);
       drawBgDecors(ctx, g.decors, gy, theme, g.time);
       drawAmbientMotes(ctx, g.motes, theme);
-      drawGroundSegments(ctx, g.segments, gy, g.height, theme, g.time, g.width);
+      drawGroundSegments(ctx, g.segments, gy, g.height, theme, g.time, g.scrollDist, g.width);
       drawPlatforms(ctx, g.platforms, theme);
       drawSprings(ctx, g.springs);
       drawSpikes(ctx, g.spikes);
