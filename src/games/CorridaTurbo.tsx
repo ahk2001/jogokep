@@ -1156,18 +1156,18 @@ export default function CorridaTurbo({
         WebkitTapHighlightColor: 'transparent',
       }}
     >
-      {/* HUD Minimalista Superior com safe-area */}
+      {/* HUD Minimalista Superior deslocado abaixo dos controles flutuantes de tela cheia */}
       <div
-        className="pointer-events-none absolute top-0 left-0 right-0 flex items-start justify-between gap-2 z-10"
+        className="pointer-events-none absolute top-0 left-0 right-0 flex items-start justify-between gap-1.5 sm:gap-2 z-10"
         style={{
-          paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+          paddingTop: 'calc(max(0.5rem, env(safe-area-inset-top)) + 50px)',
           paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
       >
         {/* Mini-avatar reativo + Pontos / Distância / Recorde */}
-        <div className="flex items-start gap-2">
-          <div className="relative shrink-0">
+        <div className="flex items-start gap-1.5 sm:gap-2 min-w-0">
+          <div className="relative shrink-0 hidden min-[380px]:block">
             <div
               className={`rounded-full transition-transform duration-150 ${
                 hud.showScare ? 'scale-110 rotate-3' : hud.turboRatio > 0 ? 'scale-105' : ''
@@ -1176,7 +1176,7 @@ export default function CorridaTurbo({
               <CharacterAvatar
                 characterId={character}
                 expression={hud.expression}
-                size={46}
+                size={42}
                 alt={playerName}
               />
             </div>
@@ -1187,35 +1187,35 @@ export default function CorridaTurbo({
             )}
           </div>
 
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2 rounded-2xl bg-white/92 border-[3px] border-white px-2.5 sm:px-3 py-1 shadow-md backdrop-blur-sm">
-              <span className="text-base sm:text-xl font-black text-indigo-700 leading-none">
+          <div className="flex flex-col gap-1 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 rounded-2xl bg-white/92 border-[3px] border-white px-2 sm:px-3 py-1 shadow-md backdrop-blur-sm">
+              <span className="text-sm sm:text-xl font-black text-indigo-700 leading-none">
                 {hud.score}
               </span>
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 leading-none">
+              <span className="text-[10px] sm:text-xs font-bold text-slate-500 leading-none">
                 {hud.meters}m
               </span>
               {!isEasy && (
                 <span className="ml-0.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-black text-white">
-                  2x 🪙
+                  2x
                 </span>
               )}
             </div>
             {bestScore > 0 && (
-              <div className="w-fit rounded-xl bg-amber-300/95 px-2 py-0.5 text-[11px] font-extrabold text-amber-950 shadow-sm">
+              <div className="w-fit rounded-xl bg-amber-300/95 px-2 py-0.5 text-[10px] sm:text-[11px] font-extrabold text-amber-950 shadow-sm">
                 🏆 {bestScore}
               </div>
             )}
           </div>
         </div>
 
-        {/* Barra de TURBO ativa no centro */}
+        {/* Barra de TURBO ativa no centro (desktop/tablet) */}
         {hud.turboRatio > 0 && (
-          <div className="flex flex-col items-center gap-1 bg-slate-900/70 rounded-2xl px-2.5 sm:px-3 py-1.5 border-2 border-yellow-300 shadow-lg">
-            <span className="text-[11px] sm:text-xs font-black tracking-wide text-yellow-300 animate-pulse">
+          <div className="hidden sm:flex flex-col items-center gap-1 bg-slate-900/70 rounded-2xl px-3 py-1.5 border-2 border-yellow-300 shadow-lg">
+            <span className="text-xs font-black tracking-wide text-yellow-300 animate-pulse">
               ⚡ TURBO 3D!
             </span>
-            <div className="w-20 sm:w-32 h-2.5 rounded-full bg-white/25 overflow-hidden">
+            <div className="w-28 md:w-32 h-2.5 rounded-full bg-white/25 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-pink-500 via-yellow-300 to-cyan-400 transition-all duration-75"
                 style={{ width: `${Math.max(4, hud.turboRatio * 100)}%` }}
@@ -1225,10 +1225,10 @@ export default function CorridaTurbo({
         )}
 
         {/* Moedas, Corações e Pausa ≥48x48px */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <div className="flex items-center gap-1 rounded-2xl bg-amber-100/95 border-[3px] border-white px-2 sm:px-2.5 py-1 shadow-md">
-            <span className="text-sm sm:text-base leading-none">🪙</span>
-            <span className="text-sm sm:text-base font-black text-amber-900 leading-none">
+            <span className="text-xs sm:text-base leading-none">🪙</span>
+            <span className="text-xs sm:text-base font-black text-amber-900 leading-none">
               {hud.coins}
             </span>
           </div>
@@ -1240,7 +1240,7 @@ export default function CorridaTurbo({
             {Array.from({ length: hud.maxLives }).map((_, i) => (
               <span
                 key={i}
-                className={`text-sm sm:text-base leading-none transition-transform ${
+                className={`text-xs sm:text-base leading-none transition-transform ${
                   i < hud.lives ? 'scale-100' : 'opacity-25 grayscale scale-90'
                 }`}
               >
@@ -1266,6 +1266,26 @@ export default function CorridaTurbo({
         </div>
       </div>
 
+      {/* Barra de TURBO ativa compacta no mobile (abaixo do HUD sem sobrepor em 360px) */}
+      {hud.turboRatio > 0 && (
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 sm:hidden"
+          style={{ top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 108px)' }}
+        >
+          <div className="flex items-center gap-2 bg-slate-900/70 rounded-full px-3 py-1 border-2 border-yellow-300 shadow-lg">
+            <span className="text-[11px] font-black tracking-wide text-yellow-300 animate-pulse">
+              ⚡ TURBO
+            </span>
+            <div className="w-20 h-2 rounded-full bg-white/25 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-pink-500 via-yellow-300 to-cyan-400 transition-all duration-75"
+                style={{ width: `${Math.max(4, hud.turboRatio * 100)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Textos flutuantes de feedback (TURBO, BUM, CUIDADO) */}
       <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
         {banners.map((b) => (
@@ -1286,8 +1306,11 @@ export default function CorridaTurbo({
 
       {/* Etiqueta sutil do tema */}
       <div
-        className="pointer-events-none absolute top-[68px] z-10 hidden sm:block"
-        style={{ left: 'max(4rem, env(safe-area-inset-left))' }}
+        className="pointer-events-none absolute z-10 hidden sm:block"
+        style={{
+          top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 114px)',
+          left: 'max(4rem, env(safe-area-inset-left))',
+        }}
       >
         <span className="rounded-full bg-slate-900/50 px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs">
           {theme.label} • 3D
@@ -1296,7 +1319,10 @@ export default function CorridaTurbo({
 
       {/* Dica inicial rápida */}
       {hud.showHint && !hud.paused && !hud.dying && (
-        <div className="pointer-events-none absolute top-[21%] left-1/2 -translate-x-1/2 z-10 px-3 max-w-full">
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 px-3 max-w-full"
+          style={{ top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 128px)' }}
+        >
           <div className="rounded-2xl bg-white/94 border-[3px] border-amber-300 px-4 py-1.5 shadow-lg text-center animate-bounce">
             <p className="text-xs sm:text-base font-black text-indigo-800 whitespace-nowrap">
               Vai, {playerName}! Deslize ou use ← ↑ →

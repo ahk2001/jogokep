@@ -1,8 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Maximize2, Minimize2, Volume2, VolumeX } from 'lucide-react';
 import type { CharacterId, GameId, GameOverResult, GameProps, SoundEffect } from './types/arcade';
 import { GAMES_META, useArcadeStore } from './state/useArcadeStore';
 import { CHARACTERS, getFaceUrl, preloadCharacterImages } from './utils/assets';
 import { playSfx, setSoundEnabled, unlockAudio } from './utils/audio';
+import {
+  enterFullscreen,
+  isFullscreenActive,
+  isFullscreenSupported,
+  subscribeFullscreenChange,
+  toggleFullscreen,
+} from './utils/fullscreen';
 import { TopBar } from './components/TopBar';
 import { Hub, type HubStep } from './components/Hub';
 import { ShopModal } from './components/ShopModal';
@@ -43,9 +51,15 @@ export function App() {
   const [scoresOpen, setScoresOpen] = useState(false);
   const [gameOverInfo, setGameOverInfo] = useState<PendingGameOver | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [fullscreenActive, setFullscreenActive] = useState<boolean>(() => isFullscreenActive());
+  const fullscreenSupported = isFullscreenSupported();
 
   useEffect(() => {
     preloadCharacterImages();
+  }, []);
+
+  useEffect(() => {
+    return subscribeFullscreenChange(setFullscreenActive);
   }, []);
 
   useEffect(() => {
@@ -96,12 +110,19 @@ export function App() {
   }, [state.soundEnabled, toggleSound]);
 
   const handleStartGame = useCallback((gameId: GameId) => {
+    // Dispara tela cheia dentro do gesto do clique/toque (silencioso se não suportado)
+    void enterFullscreen();
     setGameOverInfo(null);
     setShopOpen(false);
     setScoresOpen(false);
     setGameSessionKey((k) => k + 1);
     setActiveGame(gameId);
   }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    playSound('button');
+    void toggleFullscreen();
+  }, [playSound]);
 
   const handleBackToHub = useCallback(() => {
     setGameOverInfo(null);
@@ -187,22 +208,30 @@ export function App() {
         activeGame ? 'game-shell' : 'overscroll-y-none'
       }`}
     >
-      <TopBar
-        coins={state.coins}
-        difficulty={state.difficulty}
-        soundEnabled={state.soundEnabled}
-        inGame={activeGame !== null}
-        showBack={activeGame === null && hubStep > 1}
-        currentGameTitle={currentGameMeta?.title}
-        onChangeDifficulty={setDifficulty}
-        onToggleSound={handleToggleSound}
-        onBack={handleTopBarBack}
-        onSecretTap={handleUnlockAllSecret}
-        onButtonClick={handleButtonClick}
-      />
+      {activeGame === null ? (
+        <TopBar
+          coins={state.coins}
+          difficulty={state.difficulty}
+          soundEnabled={state.soundEnabled}
+          inGame={false}
+          showBack={hubStep > 1}
+          currentGameTitle={currentGameMeta?.title}
+          onChangeDifficulty={setDifficulty}
+          onToggleSound={handleToggleSound}
+          onBack={handleTopBarBack}
+          onSecretTap={handleUnlockAllSecret}
+          onButtonClick={handleButtonClick}
+        />
+      ) : null}
 
       {toast ? (
-        <div className="pointer-events-none fixed left-1/2 top-[max(5.2rem,calc(env(safe-area-inset-top)+4.25rem))] z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 animate-pop-in rounded-2xl border-[3px] border-white bg-gradient-to-r from-emerald-400 to-cyan-500 px-5 py-2.5 text-center font-display text-sm font-extrabold text-white shadow-xl sm:text-base">
+        <div
+          className={`pointer-events-none fixed left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 animate-pop-in rounded-2xl border-[3px] border-white bg-gradient-to-r from-emerald-400 to-cyan-500 px-5 py-2.5 text-center font-display text-sm font-extrabold text-white shadow-xl sm:text-base ${
+            activeGame
+              ? 'top-[calc(max(0.45rem,env(safe-area-inset-top))+54px)]'
+              : 'top-[max(5.2rem,calc(env(safe-area-inset-top)+4.25rem))]'
+          }`}
+        >
           {toast}
         </div>
       ) : null}
@@ -227,11 +256,65 @@ export function App() {
           onButtonClick={handleButtonClick}
         />
       ) : (
-        <div className="safe-x-sm safe-bottom-sm flex min-h-0 flex-1 flex-col pt-1.5 sm:px-3 sm:pb-3 sm:pt-2">
-          <div
-            className="relative mx-auto flex h-full min-h-0 w-full max-w-6xl flex-1 select-none overflow-hidden rounded-[1.35rem] border-[3px] border-white bg-slate-900 shadow-[0_8px_0_rgba(15,23,42,0.22),0_16px_32px_rgba(15,23,42,0.28)] sm:rounded-[1.8rem] sm:border-4"
-            onContextMenu={(e) => e.preventDefault()}
-          >
+        <div
+          className="fixed inset-0 z-20 h-[100dvh] w-full select-none overflow-hidden bg-slate-900"
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {/* Controles flutuantes translúcidos sobre o jogo (zero barra sólida) */}
+          <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between pt-[max(0.45rem,env(safe-area-inset-top))] pl-[max(0.6rem,env(safe-area-inset-left))] pr-[max(0.6rem,env(safe-area-inset-right))]">
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={() => {
+                playSound('button');
+                handleBackToHub();
+              }}
+              aria-label="Voltar aos jogos"
+              className="pointer-events-auto flex min-h-[42px] items-center gap-1.5 rounded-full border-2 border-white/60 bg-slate-900/45 px-3 text-sm font-bold text-white shadow-md backdrop-blur-md transition-transform active:scale-95"
+            >
+              <ArrowLeft className="h-5 w-5 shrink-0 stroke-[2.8]" />
+              <span className="font-display">Jogos</span>
+            </button>
+
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onClick={handleToggleSound}
+                aria-label={state.soundEnabled ? 'Desligar som' : 'Ligar som'}
+                title={state.soundEnabled ? 'Desligar som' : 'Ligar som'}
+                className="flex h-[42px] w-[42px] items-center justify-center rounded-full border-2 border-white/60 bg-slate-900/45 text-white shadow-md backdrop-blur-md transition-transform active:scale-95"
+              >
+                {state.soundEnabled ? (
+                  <Volume2 className="h-5 w-5" />
+                ) : (
+                  <VolumeX className="h-5 w-5 opacity-85" />
+                )}
+              </button>
+
+              {fullscreenSupported ? (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onClick={handleToggleFullscreen}
+                  aria-label={fullscreenActive ? 'Sair da tela cheia' : 'Tela cheia'}
+                  title={fullscreenActive ? 'Sair da tela cheia' : 'Tela cheia'}
+                  className="flex h-[42px] w-[42px] items-center justify-center rounded-full border-2 border-white/60 bg-slate-900/45 text-white shadow-md backdrop-blur-md transition-transform active:scale-95"
+                >
+                  {fullscreenActive ? (
+                    <Minimize2 className="h-5 w-5" />
+                  ) : (
+                    <Maximize2 className="h-5 w-5" />
+                  )}
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="relative h-full w-full">
             {activeGame === 'voo-maluco' ? (
               <VooMaluco key={`voo-${state.difficulty}-${gameSessionKey}`} {...commonGameProps} />
             ) : activeGame === 'corrida-turbo' ? (

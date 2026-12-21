@@ -340,7 +340,7 @@ export default function CortaTudo({
     ) => {
       sim.floatingTexts.push({
         x: Math.max(58, Math.min(sim.width - 58, x)),
-        y: Math.max(85, Math.min(sim.height - 60, y)),
+        y: Math.max(115, Math.min(sim.height - 60, y)),
         vy: -78,
         text,
         color,
@@ -1383,11 +1383,11 @@ export default function CortaTudo({
         }}
       />
 
-      {/* Minimalist Top HUD with safe-area padding */}
+      {/* Minimalist Top HUD with safe-area padding below App floating fullscreen controls */}
       <div
         className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2"
         style={{
-          paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+          paddingTop: 'calc(max(0.5rem, env(safe-area-inset-top)) + 50px)',
           paddingLeft: 'max(0.6rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.6rem, env(safe-area-inset-right))',
         }}
@@ -1500,7 +1500,7 @@ export default function CortaTudo({
         <div
           className="pointer-events-none absolute z-10 rounded-full border-2 border-white/70 bg-black/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 backdrop-blur-xs"
           style={{
-            top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 54px)',
+            top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 104px)',
             left: 'max(0.6rem, env(safe-area-inset-left))',
           }}
         >

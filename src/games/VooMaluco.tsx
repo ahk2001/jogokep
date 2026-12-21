@@ -1161,7 +1161,7 @@ export default function VooMaluco(props: GameProps) {
     <div
       ref={containerRef}
       onContextMenu={(e) => e.preventDefault()}
-      className="relative h-full w-full min-h-0 overflow-hidden select-none rounded-none sm:rounded-3xl"
+      className="relative h-full w-full min-h-0 overflow-hidden select-none rounded-none"
       style={{
         fontFamily: '"Fredoka", "Baloo 2", system-ui, sans-serif',
         touchAction: 'none',
@@ -1182,8 +1182,8 @@ export default function VooMaluco(props: GameProps) {
         aria-label="Área do jogo Voo Maluco"
       />
 
-      {/* HUD minimalista e alegre com safe-areas */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-4 sm:pt-4">
+      {/* HUD minimalista e alegre com safe-areas e espaço para controles flutuantes de tela cheia */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[calc(max(0.5rem,env(safe-area-inset-top))+50px)] sm:px-4">
         {/* Esquerda: Corações e Moedas */}
         <div className="flex flex-col gap-1.5 sm:gap-2">
           <div className="flex items-center gap-0.5 sm:gap-1 rounded-full border-2 border-white bg-slate-900/45 px-2.5 py-1 sm:px-3 sm:py-1.5 backdrop-blur-sm shadow-md">

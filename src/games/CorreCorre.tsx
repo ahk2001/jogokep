@@ -1586,8 +1586,8 @@ export default function CorreCorre(props: GameProps) {
         style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
       />
 
-      {/* HUD Minimalista Superior com Safe-Area */}
-      <div className="pointer-events-none absolute top-[max(0.5rem,env(safe-area-inset-top))] left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] flex items-start justify-between gap-1.5 sm:gap-2 z-10">
+      {/* HUD Minimalista Superior com Safe-Area (abaixo dos controles flutuantes de tela cheia) */}
+      <div className="pointer-events-none absolute top-[calc(max(0.5rem,env(safe-area-inset-top))+50px)] left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] flex items-start justify-between gap-1.5 sm:gap-2 z-10">
         {/* Esquerda: Pontos + Dificuldade */}
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-1.5 sm:gap-2 rounded-2xl bg-white/90 border-[3px] border-white shadow-lg px-2.5 sm:px-3.5 py-1 sm:py-1.5 backdrop-blur-xs">
@@ -1683,7 +1683,7 @@ export default function CorreCorre(props: GameProps) {
 
       {/* Aviso inicial antes do primeiro pulo */}
       {hud.phase === 'ready' && (
-        <div className="pointer-events-none absolute inset-x-0 top-24 sm:top-20 flex flex-col items-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] z-10">
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(max(0.5rem,env(safe-area-inset-top))+136px)] sm:top-[calc(max(0.5rem,env(safe-area-inset-top))+128px)] flex flex-col items-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] z-10">
           <div className="rounded-3xl bg-white/92 border-4 border-white shadow-2xl px-5 py-2.5 sm:px-6 sm:py-3 text-center max-w-md animate-bounce">
             <p className="text-base sm:text-xl font-black text-sky-700">
               Vai, {playerName}! 💨
@@ -1697,7 +1697,7 @@ export default function CorreCorre(props: GameProps) {
 
       {/* Barra inferior com Safe-Area: indicador de duplo pulo + botão grande PULAR */}
       <div className="pointer-events-none absolute bottom-0 left-0 right-0 flex items-end justify-between gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] z-10">
-        {/* Indicador de Pulos / Proteção */}
+        {/* Indicador de Pulos */}
         <div className="flex flex-col gap-1 rounded-2xl bg-white/88 border-[3px] border-white shadow-lg px-3 py-2">
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-black uppercase text-slate-600">Pulos</span>
