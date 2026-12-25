@@ -17,7 +17,8 @@ import {
   sanitizeDailyLimit,
 } from '../utils/dailyLimit';
 
-export const STORAGE_KEY = 'arcade-familia-v1';
+const LEGACY_STORAGE_KEYS = ['arcade-familia-v1'];
+export const STORAGE_KEY = 'arcade-familia-v2';
 
 export const ALL_CHARACTER_IDS: CharacterId[] = [
   'kennedy',
@@ -187,7 +188,7 @@ export function createInitialState(): ArcadeState {
     player: 'kennedy',
     character: 'kennedy',
     difficulty: 'easy',
-    coins: 10,
+    coins: 0,
     unlockedCharacters: ['kennedy', 'eloa', 'pietro'],
     highScores: {
       byGame: createEmptyByGame(),
@@ -269,6 +270,10 @@ function loadState(): ArcadeState {
   if (typeof window === 'undefined') return fallback;
 
   try {
+    // Limpa saves antigos para garantir que todos os jogadores comecem do zero
+    for (const oldKey of LEGACY_STORAGE_KEYS) {
+      window.localStorage.removeItem(oldKey);
+    }
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ArcadeState> | null;
@@ -289,7 +294,7 @@ function loadState(): ArcadeState {
     const coins =
       typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) && parsed.coins >= 0
         ? Math.floor(parsed.coins)
-        : 10;
+        : 0;
     const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
 
     return {

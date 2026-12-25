@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'arcade-familia-v6';
+const CACHE_VERSION = 'arcade-familia-v7';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
