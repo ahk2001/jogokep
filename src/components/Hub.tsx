@@ -13,6 +13,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { CharacterId, ChildId, Difficulty, GameId } from '../types/arcade';
+import { isEducationalGame, type DailyLimitSummary } from '../utils/dailyLimit';
 import {
   CHARACTERS,
   CHARACTER_LIST,
@@ -35,12 +36,14 @@ interface HubProps {
   coins: number;
   unlockedCharacters: CharacterId[];
   byChild: Record<ChildId, Record<GameId, number>>;
+  dailySummary: DailyLimitSummary;
   onStepChange: (step: HubStep) => void;
   onSelectPlayer: (player: ChildId) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onChangeDifficulty: (difficulty: Difficulty) => void;
   onBuyCharacter: (character: CharacterId) => boolean;
   onStartGame: (gameId: GameId) => void;
+  onOpenDailyLimit: (mode: 'blocked' | 'adult') => void;
   onOpenShop: () => void;
   onOpenHighScores: () => void;
   onButtonClick: () => void;
@@ -134,12 +137,14 @@ export function Hub({
   coins,
   unlockedCharacters,
   byChild,
+  dailySummary,
   onStepChange,
   onSelectPlayer,
   onSelectCharacter,
   onChangeDifficulty,
   onBuyCharacter,
   onStartGame,
+  onOpenDailyLimit,
   onOpenShop,
   onOpenHighScores,
   onButtonClick,
@@ -725,9 +730,59 @@ export function Hub({
               Escolha o jogo!
             </h1>
 
+            {/* Banner compacto do limite diário */}
+            <div className="w-full max-w-2xl">
+              {dailySummary.phase === 'base' ? (
+                <div className="flex items-center justify-center gap-2 rounded-full border-[3px] border-white bg-white/90 px-4 py-1.5 text-center font-display text-xs font-extrabold text-indigo-800 shadow-[0_4px_0_rgba(15,23,42,0.12)] sm:text-sm">
+                  <span>🎮</span>
+                  <span>
+                    Restam <span className="text-emerald-600">{dailySummary.remainingArcade}</span> de{' '}
+                    {dailySummary.maxForPhase} partidas de ação hoje
+                  </span>
+                </div>
+              ) : dailySummary.phase === 'edu_required' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onButtonClick();
+                    onOpenDailyLimit('blocked');
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border-[3px] border-white bg-gradient-to-r from-amber-300 via-yellow-300 to-orange-300 px-4 py-2 text-center font-display text-xs font-extrabold text-amber-950 shadow-[0_4px_0_rgba(180,83,9,0.3)] active:scale-95 sm:text-sm"
+                >
+                  <span>📚</span>
+                  <span>
+                    Faça {dailySummary.eduRemaining} rodada(s) de Caça-Palavras ou Conta Maluca para liberar +15! ({dailySummary.eduCompleted}/{dailySummary.eduRequired})
+                  </span>
+                </button>
+              ) : dailySummary.phase === 'bonus' ? (
+                <div className="flex items-center justify-center gap-2 rounded-full border-[3px] border-white bg-gradient-to-r from-emerald-300 to-cyan-300 px-4 py-1.5 text-center font-display text-xs font-extrabold text-slate-900 shadow-[0_4px_0_rgba(15,23,42,0.12)] sm:text-sm">
+                  <span>🎁</span>
+                  <span>
+                    Bônus liberado! Restam {dailySummary.remainingArcade} de {dailySummary.maxForPhase} partidas extras hoje
+                  </span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onButtonClick();
+                    onOpenDailyLimit('blocked');
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border-[3px] border-white bg-slate-800/85 px-4 py-2 text-center font-display text-xs font-extrabold text-white shadow-[0_4px_0_rgba(15,23,42,0.22)] active:scale-95 sm:text-sm"
+                >
+                  <span>🌙</span>
+                  <span>
+                    Partidas de ação encerradas por hoje! Caça-Palavras e Conta Maluca seguem livres.
+                  </span>
+                </button>
+              )}
+            </div>
+
             <div className="grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-5">
               {WIZARD_GAMES.map((game, idx) => {
                 const best = byChild[player]?.[game.id] ?? 0;
+                const isEdu = isEducationalGame(game.id);
+                const isLocked = !isEdu && !dailySummary.canPlayArcade;
                 const isLastOdd =
                   WIZARD_GAMES.length % 2 === 1 && idx === WIZARD_GAMES.length - 1;
 
@@ -737,16 +792,25 @@ export function Hub({
                     type="button"
                     onClick={() => {
                       onButtonClick();
-                      onStartGame(game.id);
+                      if (isLocked) {
+                        onOpenDailyLimit('blocked');
+                      } else {
+                        onStartGame(game.id);
+                      }
                     }}
                     className={`sticker-card game-card-shine group relative flex min-h-[124px] items-center gap-4 overflow-hidden rounded-[2rem] bg-gradient-to-br ${game.gradient} p-4 text-left text-white sm:min-h-[158px] sm:p-5 ${
                       isLastOdd ? 'sm:col-span-2 sm:mx-auto sm:w-full sm:max-w-xl' : ''
-                    }`}
+                    } ${isLocked ? 'opacity-80 grayscale-[45%]' : ''}`}
                   >
                     <div className="arcade-dots pointer-events-none absolute inset-0 opacity-35" />
 
                     <div className="relative z-10 flex h-20 w-20 shrink-0 items-center justify-center rounded-3xl border-4 border-white bg-white/25 text-5xl shadow-lg transition-transform duration-200 group-hover:rotate-6 group-hover:scale-105 sm:h-24 sm:w-24 sm:text-6xl">
                       {game.emoji}
+                      {isLocked ? (
+                        <div className="absolute inset-0 flex items-center justify-center rounded-[1.25rem] bg-slate-900/45">
+                          <Lock className="h-9 w-9 text-white drop-shadow" />
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="relative z-10 min-w-0 flex-1">
@@ -754,17 +818,36 @@ export function Hub({
                         {game.title}
                       </h2>
                       <p className="mt-0.5 text-sm font-bold text-white/95 sm:text-base">
-                        {game.tagline}
+                        {isLocked
+                          ? dailySummary.phase === 'edu_required'
+                            ? `Faça ${dailySummary.eduRemaining} educativa(s) p/ liberar`
+                            : 'Volta amanhã!'
+                          : game.tagline}
                       </p>
-                      {best > 0 ? (
-                        <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-bold backdrop-blur-xs">
-                          🏅 {best}
-                        </div>
-                      ) : null}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {isEdu ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/30 px-2.5 py-0.5 text-[11px] font-extrabold text-white backdrop-blur-xs">
+                            ✨ SEMPRE LIVRE
+                          </span>
+                        ) : null}
+                        {best > 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-bold backdrop-blur-xs">
+                            🏅 {best}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
 
-                    <div className="relative z-10 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-[3px] border-white bg-white text-emerald-500 shadow-[0_4px_0_rgba(15,23,42,0.18)] transition-transform group-hover:scale-110 sm:h-14 sm:w-14">
-                      <Play className="h-6 w-6 fill-emerald-500 sm:h-7 sm:w-7" />
+                    <div
+                      className={`relative z-10 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-[3px] border-white bg-white shadow-[0_4px_0_rgba(15,23,42,0.18)] transition-transform group-hover:scale-110 sm:h-14 sm:w-14 ${
+                        isLocked ? 'text-slate-500' : 'text-emerald-500'
+                      }`}
+                    >
+                      {isLocked ? (
+                        <Lock className="h-6 w-6 stroke-[2.6]" />
+                      ) : (
+                        <Play className="h-6 w-6 fill-emerald-500 sm:h-7 sm:w-7" />
+                      )}
                     </div>
                   </button>
                 );
@@ -772,7 +855,7 @@ export function Hub({
             </div>
 
             {/* Ações secundárias discretas */}
-            <div className="mt-1 flex w-full max-w-md items-center justify-center gap-3">
+            <div className="mt-1 flex w-full max-w-lg flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -799,6 +882,19 @@ export function Hub({
               >
                 <Trophy className="h-5 w-5" />
                 <span>Recordes</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onButtonClick();
+                  onOpenDailyLimit('adult');
+                }}
+                title="Controle dos adultos (PIN)"
+                className="sticker-btn flex min-h-[50px] items-center justify-center gap-1.5 rounded-2xl bg-white/90 px-3.5 font-display text-sm font-extrabold text-slate-600"
+              >
+                <Lock className="h-4 w-4" />
+                <span>Adultos</span>
               </button>
             </div>
           </section>

@@ -83,6 +83,22 @@ export interface GameOverResult {
   reason?: string;
 }
 
+export type DailyLimitPhase = 'base' | 'edu_required' | 'bonus' | 'done';
+
+export interface DailyLimitState {
+  /** Data local no formato YYYY-MM-DD */
+  date: string;
+  phase: DailyLimitPhase;
+  /** Partidas arcade usadas na fase inicial (0..30) */
+  arcadeUsed: number;
+  /** Rodadas educativas concluídas na fase de desbloqueio (0..15) */
+  eduCompleted: number;
+  /** Partidas arcade extras usadas na fase bônus (0..15+) */
+  bonusUsed: number;
+  /** Limite extra concedido (padrão 15, adulto pode aumentar) */
+  bonusGranted: number;
+}
+
 export interface GameProps {
   player: ChildId;
   playerName: string;
@@ -93,6 +109,7 @@ export interface GameProps {
   playSound: (sfx: SoundEffect) => void;
   onGameOver: (result: GameOverResult) => void;
   onExit: () => void;
+  onEducationalRoundComplete?: () => void;
   bestScore: number;
 }
 
@@ -116,6 +133,7 @@ export interface ArcadeState {
     byChild: Record<ChildId, Record<GameId, number>>;
   };
   soundEnabled: boolean;
+  dailyLimit: DailyLimitState;
 }
 
 export interface GameMeta {

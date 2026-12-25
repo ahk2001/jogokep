@@ -16,6 +16,8 @@ import { Hub, type HubStep } from './components/Hub';
 import { ShopModal } from './components/ShopModal';
 import { HighScoresModal } from './components/HighScoresModal';
 import { GameOverModal } from './components/GameOverModal';
+import { DailyLimitModal, type DailyLimitModalMode } from './components/DailyLimitModal';
+import { getDailyLimitSummary, isEducationalGame } from './utils/dailyLimit';
 import VooMaluco from './games/VooMaluco';
 import CorreCorre from './games/CorreCorre';
 import CortaTudo from './games/CortaTudo';
@@ -44,6 +46,11 @@ export function App() {
     unlockAllCharacters,
     recordGameOver,
     getBestScore,
+    refreshDailyLimit,
+    consumeArcadePlay,
+    recordEducationalRound,
+    grantBonusArcadePlays,
+    resetDailyLimit,
   } = useArcadeStore();
 
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
@@ -51,10 +58,24 @@ export function App() {
   const [gameSessionKey, setGameSessionKey] = useState(0);
   const [shopOpen, setShopOpen] = useState(false);
   const [scoresOpen, setScoresOpen] = useState(false);
+  const [limitModal, setLimitModal] = useState<{ open: boolean; mode: DailyLimitModalMode }>({
+    open: false,
+    mode: 'blocked',
+  });
   const [gameOverInfo, setGameOverInfo] = useState<PendingGameOver | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [fullscreenActive, setFullscreenActive] = useState<boolean>(() => isFullscreenActive());
   const fullscreenSupported = isFullscreenSupported();
+
+  const dailySummary = getDailyLimitSummary(state.dailyLimit);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (!document.hidden) refreshDailyLimit();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [refreshDailyLimit]);
 
   useEffect(() => {
     preloadCharacterImages();
@@ -111,15 +132,38 @@ export function App() {
     }
   }, [state.soundEnabled, toggleSound]);
 
-  const handleStartGame = useCallback((gameId: GameId) => {
-    // Dispara tela cheia dentro do gesto do clique/toque (silencioso se não suportado)
-    void enterFullscreen();
-    setGameOverInfo(null);
-    setShopOpen(false);
-    setScoresOpen(false);
-    setGameSessionKey((k) => k + 1);
-    setActiveGame(gameId);
-  }, []);
+  const handleStartGame = useCallback(
+    (gameId: GameId) => {
+      refreshDailyLimit();
+      if (!isEducationalGame(gameId)) {
+        const allowed = consumeArcadePlay();
+        if (!allowed) {
+          setLimitModal({ open: true, mode: 'blocked' });
+          return;
+        }
+      }
+      // Dispara tela cheia dentro do gesto do clique/toque (silencioso se não suportado)
+      void enterFullscreen();
+      setGameOverInfo(null);
+      setShopOpen(false);
+      setScoresOpen(false);
+      setLimitModal((prev) => ({ ...prev, open: false }));
+      setGameSessionKey((k) => k + 1);
+      setActiveGame(gameId);
+    },
+    [consumeArcadePlay, refreshDailyLimit]
+  );
+
+  const handleEducationalRoundComplete = useCallback(() => {
+    const res = recordEducationalRound();
+    if (!res.counted) return;
+    if (res.unlockedBonus) {
+      playSound('win');
+      showToast('Parabéns! +15 partidas de ação liberadas! 🎉');
+    } else {
+      showToast(`Rodada educativa ${res.eduCompleted}/${res.eduRequired}! 📚`);
+    }
+  }, [playSound, recordEducationalRound, showToast]);
 
   const handleToggleFullscreen = useCallback(() => {
     playSound('button');
@@ -163,9 +207,19 @@ export function App() {
 
   const handlePlayAgain = useCallback(() => {
     playSound('button');
+    if (activeGame && !isEducationalGame(activeGame)) {
+      const allowed = consumeArcadePlay();
+      if (!allowed) {
+        setGameOverInfo(null);
+        setActiveGame(null);
+        setHubStep(4);
+        setLimitModal({ open: true, mode: 'blocked' });
+        return;
+      }
+    }
     setGameOverInfo(null);
     setGameSessionKey((k) => k + 1);
-  }, [playSound]);
+  }, [activeGame, consumeArcadePlay, playSound]);
 
   const handleUnlockAllSecret = useCallback(() => {
     unlockAllCharacters();
@@ -201,6 +255,7 @@ export function App() {
     playSound,
     onGameOver: handleGameOver,
     onExit: handleBackToHub,
+    onEducationalRoundComplete: handleEducationalRoundComplete,
     bestScore: bestScoreForActive,
   };
 
@@ -247,12 +302,14 @@ export function App() {
           coins={state.coins}
           unlockedCharacters={state.unlockedCharacters}
           byChild={state.highScores.byChild}
+          dailySummary={dailySummary}
           onStepChange={setHubStep}
           onSelectPlayer={(p) => setPlayer(p, true)}
           onSelectCharacter={setCharacter}
           onChangeDifficulty={setDifficulty}
           onBuyCharacter={handleBuyCharacter}
           onStartGame={handleStartGame}
+          onOpenDailyLimit={(mode) => setLimitModal({ open: true, mode })}
           onOpenShop={() => setShopOpen(true)}
           onOpenHighScores={() => setScoresOpen(true)}
           onButtonClick={handleButtonClick}
@@ -381,11 +438,38 @@ export function App() {
         bestScore={gameOverInfo?.previousBest ?? bestScoreForActive}
         isNewRecord={gameOverInfo?.isNewRecord ?? false}
         reason={gameOverInfo?.reason}
+        canPlayAgain={
+          !gameOverInfo || isEducationalGame(gameOverInfo.gameId) || dailySummary.canPlayArcade
+        }
+        playAgainHint={
+          dailySummary.phase === 'edu_required'
+            ? `Você atingiu as 30 partidas! Conclua ${dailySummary.eduRemaining} rodada(s) de Caça-Palavras ou Conta Maluca para liberar +15.`
+            : 'Todas as partidas de ação de hoje já foram jogadas! Caça-Palavras e Conta Maluca continuam livres.'
+        }
         onPlayAgain={handlePlayAgain}
         onBackToHub={() => {
           playSound('button');
           handleBackToHub();
         }}
+      />
+
+      <DailyLimitModal
+        open={limitModal.open}
+        initialMode={limitModal.mode}
+        summary={dailySummary}
+        onClose={() => setLimitModal((prev) => ({ ...prev, open: false }))}
+        onPlayEducational={(gameId) => handleStartGame(gameId)}
+        onGrantBonus={(amount) => {
+          grantBonusArcadePlays(amount);
+          playSound('unlock');
+          showToast(`+${amount} partidas liberadas pelos adultos! 🎉`);
+        }}
+        onResetDay={() => {
+          resetDailyLimit();
+          playSound('unlock');
+          showToast('Limite do dia resetado! ✅');
+        }}
+        onButtonClick={handleButtonClick}
       />
     </div>
   );

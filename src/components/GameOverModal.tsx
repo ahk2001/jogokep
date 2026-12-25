@@ -15,6 +15,8 @@ interface GameOverModalProps {
   bestScore: number;
   isNewRecord: boolean;
   reason?: string;
+  canPlayAgain?: boolean;
+  playAgainHint?: string;
   onPlayAgain: () => void;
   onBackToHub: () => void;
 }
@@ -32,6 +34,8 @@ export function GameOverModal({
   bestScore,
   isNewRecord,
   reason,
+  canPlayAgain = true,
+  playAgainHint,
   onPlayAgain,
   onBackToHub,
 }: GameOverModalProps) {
@@ -146,14 +150,24 @@ export function GameOverModal({
         </div>
 
         {/* Botões Grandes */}
+        {!canPlayAgain && playAgainHint ? (
+          <div className="mb-3 rounded-2xl border-2 border-amber-300 bg-amber-100 px-3 py-2 text-xs font-bold text-amber-950">
+            {playAgainHint}
+          </div>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <button
             type="button"
             onClick={onPlayAgain}
-            className="sticker-btn flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-500 px-5 py-3.5 font-display text-lg font-extrabold text-white"
+            className={`sticker-btn flex min-h-[52px] items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-lg font-extrabold text-white ${
+              canPlayAgain
+                ? 'bg-gradient-to-b from-emerald-400 to-green-500'
+                : 'bg-gradient-to-b from-amber-400 to-orange-500'
+            }`}
           >
             <RotateCcw className="h-5 w-5 stroke-[3]" />
-            Jogar de Novo
+            {canPlayAgain ? 'Jogar de Novo' : 'Ver Limite'}
           </button>
           <button
             type="button"

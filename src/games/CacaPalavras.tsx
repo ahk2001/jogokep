@@ -69,6 +69,7 @@ export default function CacaPalavras({
   difficulty,
   playSound,
   onGameOver,
+  onEducationalRoundComplete,
   bestScore,
 }: GameProps) {
   const isEasy = difficulty === 'easy';
@@ -356,6 +357,7 @@ export default function CacaPalavras({
           setTimeLeft((t) => t + 35);
         }
         setRoundComplete(true);
+        onEducationalRoundComplete?.();
         showBubble(`Incrível, ${playerName}!`, 'feliz', 4000);
       }
     },
@@ -363,6 +365,7 @@ export default function CacaPalavras({
       coinMultiplier,
       combo,
       isEasy,
+      onEducationalRoundComplete,
       playSound,
       playerName,
       puzzle.grid,

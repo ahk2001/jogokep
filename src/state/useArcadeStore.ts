@@ -9,6 +9,13 @@ import type {
   HighScoreEntry,
 } from '../types/arcade';
 import { CHARACTERS, CHILD_IDS, isCharacterAvailableForPlayer } from '../utils/assets';
+import {
+  ARCADE_BASE_LIMIT,
+  ARCADE_BONUS_LIMIT,
+  EDU_REQUIRED_ROUNDS,
+  createInitialDailyLimit,
+  sanitizeDailyLimit,
+} from '../utils/dailyLimit';
 
 export const STORAGE_KEY = 'arcade-familia-v1';
 
@@ -187,6 +194,7 @@ export function createInitialState(): ArcadeState {
       byChild: createEmptyByChild(),
     },
     soundEnabled: true,
+    dailyLimit: createInitialDailyLimit(),
   };
 }
 
@@ -292,6 +300,7 @@ function loadState(): ArcadeState {
       unlockedCharacters: Array.from(unlockedSet),
       highScores: sanitizeHighScores(parsed.highScores),
       soundEnabled,
+      dailyLimit: sanitizeDailyLimit(parsed.dailyLimit),
     };
   } catch {
     return fallback;
@@ -458,6 +467,156 @@ export function useArcadeStore() {
     [state.unlockedCharacters]
   );
 
+  const refreshDailyLimit = useCallback(() => {
+    setState((prev) => {
+      const next = sanitizeDailyLimit(prev.dailyLimit);
+      if (next.date === prev.dailyLimit.date && next.phase === prev.dailyLimit.phase) {
+        return prev;
+      }
+      return { ...prev, dailyLimit: next };
+    });
+  }, []);
+
+  const consumeArcadePlay = useCallback((): boolean => {
+    const current = sanitizeDailyLimit(stateRef.current.dailyLimit);
+    if (current.phase === 'edu_required' || current.phase === 'done') {
+      return false;
+    }
+    if (current.phase === 'base' && current.arcadeUsed >= ARCADE_BASE_LIMIT) {
+      return false;
+    }
+    if (current.phase === 'bonus' && current.bonusUsed >= current.bonusGranted) {
+      return false;
+    }
+
+    setState((prev) => {
+      const limit = sanitizeDailyLimit(prev.dailyLimit);
+      if (limit.phase === 'base') {
+        const nextUsed = limit.arcadeUsed + 1;
+        return {
+          ...prev,
+          dailyLimit: {
+            ...limit,
+            arcadeUsed: nextUsed,
+            phase: nextUsed >= ARCADE_BASE_LIMIT ? 'edu_required' : 'base',
+          },
+        };
+      }
+      if (limit.phase === 'bonus') {
+        const nextBonusUsed = limit.bonusUsed + 1;
+        return {
+          ...prev,
+          dailyLimit: {
+            ...limit,
+            bonusUsed: nextBonusUsed,
+            phase: nextBonusUsed >= limit.bonusGranted ? 'done' : 'bonus',
+          },
+        };
+      }
+      return prev;
+    });
+    return true;
+  }, []);
+
+  const recordEducationalRound = useCallback((): {
+    unlockedBonus: boolean;
+    eduCompleted: number;
+    eduRequired: number;
+    counted: boolean;
+  } => {
+    const current = sanitizeDailyLimit(stateRef.current.dailyLimit);
+    if (current.phase !== 'edu_required') {
+      return {
+        unlockedBonus: false,
+        eduCompleted: current.eduCompleted,
+        eduRequired: EDU_REQUIRED_ROUNDS,
+        counted: false,
+      };
+    }
+
+    const nextEdu = current.eduCompleted + 1;
+    const unlockedBonus = nextEdu >= EDU_REQUIRED_ROUNDS;
+
+    setState((prev) => {
+      const limit = sanitizeDailyLimit(prev.dailyLimit);
+      if (limit.phase !== 'edu_required') return prev;
+      const updatedEdu = limit.eduCompleted + 1;
+      if (updatedEdu >= EDU_REQUIRED_ROUNDS) {
+        return {
+          ...prev,
+          dailyLimit: {
+            ...limit,
+            eduCompleted: EDU_REQUIRED_ROUNDS,
+            phase: 'bonus',
+            bonusUsed: 0,
+            bonusGranted: ARCADE_BONUS_LIMIT,
+          },
+        };
+      }
+      return {
+        ...prev,
+        dailyLimit: {
+          ...limit,
+          eduCompleted: updatedEdu,
+        },
+      };
+    });
+
+    return {
+      unlockedBonus,
+      eduCompleted: Math.min(nextEdu, EDU_REQUIRED_ROUNDS),
+      eduRequired: EDU_REQUIRED_ROUNDS,
+      counted: true,
+    };
+  }, []);
+
+  const grantBonusArcadePlays = useCallback((amount = ARCADE_BONUS_LIMIT) => {
+    const extra = Math.max(1, Math.floor(amount));
+    setState((prev) => {
+      const limit = sanitizeDailyLimit(prev.dailyLimit);
+      if (limit.phase === 'base') {
+        const nextUsed = Math.max(0, limit.arcadeUsed - extra);
+        return { ...prev, dailyLimit: { ...limit, arcadeUsed: nextUsed } };
+      }
+      if (limit.phase === 'edu_required') {
+        return {
+          ...prev,
+          dailyLimit: {
+            ...limit,
+            phase: 'bonus',
+            bonusUsed: 0,
+            bonusGranted: extra,
+          },
+        };
+      }
+      if (limit.phase === 'bonus') {
+        return {
+          ...prev,
+          dailyLimit: {
+            ...limit,
+            bonusGranted: limit.bonusGranted + extra,
+          },
+        };
+      }
+      return {
+        ...prev,
+        dailyLimit: {
+          ...limit,
+          phase: 'bonus',
+          bonusUsed: 0,
+          bonusGranted: extra,
+        },
+      };
+    });
+  }, []);
+
+  const resetDailyLimit = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      dailyLimit: createInitialDailyLimit(),
+    }));
+  }, []);
+
   return {
     state,
     setPlayer,
@@ -471,5 +630,10 @@ export function useArcadeStore() {
     recordGameOver,
     getBestScore,
     isUnlocked,
+    refreshDailyLimit,
+    consumeArcadePlay,
+    recordEducationalRound,
+    grantBonusArcadePlays,
+    resetDailyLimit,
   };
 }

@@ -61,6 +61,7 @@ export default function DesafioMatematico({
   difficulty,
   playSound,
   onGameOver,
+  onEducationalRoundComplete,
   bestScore,
 }: GameProps) {
   const isEasy = difficulty === 'easy';
@@ -309,6 +310,7 @@ export default function DesafioMatematico({
             setTimeLeft((t) => t + 25);
           }
           setRoundComplete(true);
+          onEducationalRoundComplete?.();
           showBubble(`Show, ${playerName}!`, 'feliz', 3800);
         } else {
           setCurrentIdx((idx) => idx + 1);
@@ -323,6 +325,7 @@ export default function DesafioMatematico({
       currentQuestion,
       eliminated,
       isEasy,
+      onEducationalRoundComplete,
       playSound,
       playerName,
       resetQuestionUi,
