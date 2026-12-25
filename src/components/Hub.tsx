@@ -163,6 +163,9 @@ export function Hub({
     setConfirmBuyId(null);
     setShopTip(null);
     clearAdvanceTimer();
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [step]);
 
   useEffect(() => {
@@ -250,7 +253,7 @@ export function Hub({
   };
 
   return (
-    <main className="safe-x safe-bottom scroll-touch mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-4 overflow-y-auto pt-3 sm:gap-5 sm:px-4 sm:pt-4">
+    <main className="safe-x safe-bottom mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pt-3 sm:gap-5 sm:px-4 sm:pt-4">
       {/* Indicador de progresso simples (1 Quem? -> 2 Boneco -> 3 Modo -> 4 Jogo) */}
       <nav
         aria-label="Passos"
@@ -296,7 +299,11 @@ export function Hub({
       </nav>
 
       {/* Conteúdo de cada passo — UMA escolha por vez */}
-      <div className="flex flex-1 flex-col items-center justify-center py-1 sm:py-2">
+      <div
+        className={`flex flex-1 flex-col items-center py-1 sm:py-2 ${
+          step === 2 || step === 4 ? 'justify-start' : 'justify-center'
+        }`}
+      >
         {/* PASSO 1: Quem vai jogar? */}
         {step === 1 ? (
           <section key="step-1" className="animate-pop-in flex w-full flex-col items-center gap-5 sm:gap-7">

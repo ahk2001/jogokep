@@ -65,7 +65,7 @@ export function CharacterSelect({
         </button>
       </div>
 
-      <div className="scroll-touch flex gap-2.5 overflow-x-auto pb-2 pt-1 sm:gap-3">
+      <div className="scroll-touch-x flex gap-2.5 overflow-x-auto pb-2 pt-1 sm:gap-3">
         {orderedList.map((meta) => {
           const unlocked = unlockedCharacters.includes(meta.id);
           const isSelected = selectedCharacter === meta.id;

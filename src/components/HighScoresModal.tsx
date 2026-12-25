@@ -53,7 +53,7 @@ export function HighScoresModal({ open, byGame, onClose, onButtonClick }: HighSc
           </button>
         </div>
 
-        <div className="scroll-touch grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5">
+        <div className="scroll-touch grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto overscroll-y-contain p-4 sm:grid-cols-2 sm:p-5">
           {GAMES_META.map((game, idx) => {
             const entries = byGame[game.id] ?? [];
             const isLastOdd = GAMES_META.length % 2 === 1 && idx === GAMES_META.length - 1;

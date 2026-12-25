@@ -219,7 +219,7 @@ export function ShopModal({
         ) : null}
 
         {/* Grid de Bonecos */}
-        <div className="scroll-touch flex flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-5">
+        <div className="scroll-touch flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-y-contain p-4 sm:p-5">
           {familyCharacters.length > 0 ? (
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">

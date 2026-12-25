@@ -207,7 +207,7 @@ export function App() {
   return (
     <div
       className={`min-viewport-full flex w-full flex-col ${
-        activeGame ? 'game-shell' : 'overscroll-y-none'
+        activeGame ? 'game-shell' : ''
       }`}
     >
       {activeGame === null ? (
