@@ -7,24 +7,31 @@ import { CharacterAvatar } from '../components/CharacterAvatar';
 import { getRunnerTheme } from './corridaTurbo/themes';
 import { createThemeTextures } from './corridaTurbo/textures';
 import {
+  BUS_HEIGHT,
+  BUS_LENGTH,
+  BUS_WIDTH,
   LANE_WIDTH,
   NUM_SEGMENTS,
+  RAMP_LENGTH,
   SEGMENT_LENGTH,
   createEntityFactory,
   createPlayerRig,
   createPool,
   createSkyDome,
   createTrackSegment,
+  type PowerUpType,
 } from './corridaTurbo/sceneBuilders';
 
-type EntityKind = 'high' | 'low' | 'coin' | 'turbo';
+type EntityKind = 'high' | 'low' | 'bus' | 'coin' | 'powerup';
 
 interface WorldEntity {
   id: number;
   kind: EntityKind;
+  powerType?: PowerUpType;
+  hasRamp?: boolean;
   lane: number;
   x: number;
-  z: number; // nasce em -SPAWN_Z e anda até +12
+  z: number; // nasce em -SPAWN_Z e anda até +14
   baseY: number;
   collected: boolean;
   hit: boolean;
@@ -73,6 +80,16 @@ interface GameState {
   invulnTimer: number;
   turboTimer: number;
   turboMax: number;
+  jetpackTimer: number;
+  jetpackMax: number;
+  magnetTimer: number;
+  magnetMax: number;
+  shieldActive: boolean;
+  sneakersTimer: number;
+  sneakersMax: number;
+  flyCoinTimer: number;
+  surfaceY: number;
+  waveCount: number;
   expression: Expression;
   exprTimer: number;
   scareCooldown: number;
@@ -84,10 +101,18 @@ interface GameState {
   speedFactor: number;
   challengeLevel: number;
   spawnTimer: number;
-  turboSpawnTimer: number;
+  powerSpawnTimer: number;
   nextId: number;
   hasInteracted: boolean;
   dustTimer: number;
+}
+
+interface ActivePowerHud {
+  type: PowerUpType;
+  label: string;
+  emoji: string;
+  ratio: number;
+  colorClass: string;
 }
 
 interface HudSnapshot {
@@ -97,6 +122,9 @@ interface HudSnapshot {
   lives: number;
   maxLives: number;
   turboRatio: number;
+  activePowers: ActivePowerHud[];
+  onBus: boolean;
+  flying: boolean;
   paused: boolean;
   showHint: boolean;
   dying: boolean;
@@ -106,11 +134,19 @@ interface HudSnapshot {
   level: number;
 }
 
-const SPAWN_Z = 122;
+const SPAWN_Z = 128;
 const GRAVITY = 38;
 const JUMP_VELOCITY = 14.8;
+const JUMP_VELOCITY_SUPER = 21.4;
+const FLY_HEIGHT = 5.9;
 const TURBO_DURATION = 5.4;
+const JETPACK_DURATION_EASY = 6.2;
+const JETPACK_DURATION_CHALLENGE = 5.5;
+const MAGNET_DURATION = 8.5;
+const SNEAKERS_DURATION = 9.0;
 const DEATH_DELAY_MS = 820;
+
+const POWER_POOL: PowerUpType[] = ['jetpack', 'magnet', 'shield', 'sneakers', 'turbo'];
 
 export default function CorridaTurbo({
   playerName,
@@ -172,6 +208,16 @@ export default function CorridaTurbo({
       invulnTimer: 0,
       turboTimer: 0,
       turboMax: TURBO_DURATION,
+      jetpackTimer: 0,
+      jetpackMax: isEasy ? JETPACK_DURATION_EASY : JETPACK_DURATION_CHALLENGE,
+      magnetTimer: 0,
+      magnetMax: MAGNET_DURATION,
+      shieldActive: false,
+      sneakersTimer: 0,
+      sneakersMax: SNEAKERS_DURATION,
+      flyCoinTimer: 0,
+      surfaceY: 0,
+      waveCount: 0,
       expression: 'feliz',
       exprTimer: 0,
       scareCooldown: 0,
@@ -182,8 +228,8 @@ export default function CorridaTurbo({
       shakeIntensity: 0,
       speedFactor: isEasy ? 0.7 : 1.0,
       challengeLevel: 1,
-      spawnTimer: isEasy ? 1.15 : 0.85,
-      turboSpawnTimer: isEasy ? 9.5 : 11.5,
+      spawnTimer: isEasy ? 1.1 : 0.85,
+      powerSpawnTimer: isEasy ? 5.2 : 6.2,
       nextId: 1,
       hasInteracted: false,
       dustTimer: 0,
@@ -205,6 +251,9 @@ export default function CorridaTurbo({
     lives: isEasy ? 3 : 2,
     maxLives: isEasy ? 3 : 2,
     turboRatio: 0,
+    activePowers: [],
+    onBus: false,
+    flying: false,
     paused: false,
     showHint: true,
     dying: false,
@@ -243,16 +292,18 @@ export default function CorridaTurbo({
   const triggerJump = useCallback(() => {
     const s = stateRef.current;
     if (s.phase !== 'playing') return;
+    if (s.jetpackTimer > 0) return; // Enquanto voa, já está lá em cima!
     s.hasInteracted = true;
     s.jumpBuffer = 0.14;
     if (s.onGround) {
-      s.jumpVy = JUMP_VELOCITY;
+      const superOn = s.sneakersTimer > 0;
+      s.jumpVy = superOn ? JUMP_VELOCITY_SUPER : JUMP_VELOCITY;
       s.onGround = false;
       s.jumpBuffer = 0;
       if (s.expression !== 'derrota') {
         s.expression = 'feliz';
       }
-      playSoundRef.current('jump');
+      playSoundRef.current(superOn ? 'spring' : 'jump');
     }
   }, []);
 
@@ -294,6 +345,9 @@ export default function CorridaTurbo({
       lives: fresh.maxLives,
       maxLives: fresh.maxLives,
       turboRatio: 0,
+      activePowers: [],
+      onBus: false,
+      flying: false,
       paused: false,
       showHint: true,
       dying: false,
@@ -537,28 +591,188 @@ export default function CorridaTurbo({
       clearEntities();
       playerRig.updateFace('feliz', true);
       playerRig.setTurbo(false, 0);
+      playerRig.setPowerEffects(
+        { jetpack: false, magnet: false, shield: false, sneakers: false },
+        0
+      );
       playerRig.root.position.set(0, 0, 0);
       playerRig.bodyGroup.visible = true;
     };
 
+    const spawnCoinsLine = (
+      s: GameState,
+      lane: number,
+      startZ: number,
+      count: number,
+      spacing: number,
+      y: number
+    ) => {
+      for (let k = 0; k < count; k++) {
+        const cz = startZ - k * spacing;
+        const cm = factory.createCoin();
+        cm.position.set(laneToX(lane), y, cz);
+        entitiesGroup.add(cm);
+        entities.push({
+          id: s.nextId++,
+          kind: 'coin',
+          lane,
+          x: laneToX(lane),
+          z: cz,
+          baseY: y,
+          collected: false,
+          hit: false,
+          scared: false,
+          phase: k * 0.45,
+          mesh: cm,
+        });
+      }
+    };
+
+    const spawnPowerUpInLane = (
+      s: GameState,
+      lane: number,
+      z: number,
+      y: number,
+      forcedType?: PowerUpType
+    ) => {
+      // No 1º poder da corrida, privilegia Jetpack para a criança experimentar voar logo!
+      const pType: PowerUpType =
+        forcedType ??
+        (s.waveCount <= 10 && Math.random() < 0.55
+          ? 'jetpack'
+          : POWER_POOL[Math.floor(Math.random() * POWER_POOL.length)]);
+      const pm = factory.createPowerUp(pType);
+      pm.position.set(laneToX(lane), y, z);
+      entitiesGroup.add(pm);
+      entities.push({
+        id: s.nextId++,
+        kind: 'powerup',
+        powerType: pType,
+        lane,
+        x: laneToX(lane),
+        z,
+        baseY: y,
+        collected: false,
+        hit: false,
+        scared: false,
+        phase: Math.random() * Math.PI * 2,
+        mesh: pm,
+      });
+    };
+
+    const spawnBusAt = (s: GameState, lane: number, z: number, hasRamp: boolean) => {
+      const bm = factory.createBusObstacle(s.nextId, hasRamp);
+      bm.position.set(laneToX(lane), 0, z);
+      entitiesGroup.add(bm);
+      entities.push({
+        id: s.nextId++,
+        kind: 'bus',
+        hasRamp,
+        lane,
+        x: laneToX(lane),
+        z,
+        baseY: 0,
+        collected: false,
+        hit: false,
+        scared: false,
+        phase: Math.random() * Math.PI * 2,
+        mesh: bm,
+      });
+
+      // Moedas subindo pela rampa!
+      if (hasRamp) {
+        const rampSteps = 3;
+        for (let i = 0; i < rampSteps; i++) {
+          const frac = (i + 1) / (rampSteps + 0.6);
+          const rz = z + BUS_LENGTH / 2 + RAMP_LENGTH * (1 - frac);
+          const ry = BUS_HEIGHT * frac + 0.95;
+          const cm = factory.createCoin();
+          cm.position.set(laneToX(lane), ry, rz);
+          entitiesGroup.add(cm);
+          entities.push({
+            id: s.nextId++,
+            kind: 'coin',
+            lane,
+            x: laneToX(lane),
+            z: rz,
+            baseY: ry,
+            collected: false,
+            hit: false,
+            scared: false,
+            phase: i * 0.5,
+            mesh: cm,
+          });
+        }
+      }
+
+      // Moedas em cima do teto do ônibus (ou um poderzinho!)
+      if (hasRamp && s.powerSpawnTimer <= 0 && Math.random() < 0.65) {
+        spawnCoinsLine(s, lane, z + BUS_LENGTH * 0.34, 2, 2.8, BUS_HEIGHT + 1.0);
+        spawnPowerUpInLane(s, lane, z - BUS_LENGTH * 0.18, BUS_HEIGHT + 1.25);
+        s.powerSpawnTimer = isEasy ? 7.8 + Math.random() * 3.5 : 8.8 + Math.random() * 4.0;
+      } else {
+        spawnCoinsLine(s, lane, z + BUS_LENGTH * 0.36, 4, 2.6, BUS_HEIGHT + 1.0);
+      }
+    };
+
+    const isLaneBlockedByBus = (lane: number, targetZ: number, buffer = 10) => {
+      return entities.some((e) => {
+        if (e.kind !== 'bus' || e.lane !== lane) return false;
+        const front = e.z + BUS_LENGTH / 2 + (e.hasRamp ? RAMP_LENGTH : 0) + buffer;
+        const back = e.z - BUS_LENGTH / 2 - buffer;
+        return targetZ <= front && targetZ >= back;
+      });
+    };
+
     const spawnWave = (s: GameState) => {
+      s.waveCount += 1;
       const lanes = [0, 1, 2];
       for (let i = lanes.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
       }
 
+      // Onda especial de ÔNIBUS estilo Subway Surfers!
+      const busChance = s.waveCount === 2 ? 1.0 : isEasy ? 0.38 : 0.44;
+      const freeForBus = lanes.filter((l) => !isLaneBlockedByBus(l, -SPAWN_Z, 12));
+      if (freeForBus.length > 0 && Math.random() < busChance) {
+        const mainBusLane = freeForBus[0];
+        const hasRamp = Math.random() < (isEasy ? 0.78 : 0.65);
+        spawnBusAt(s, mainBusLane, -SPAWN_Z, hasRamp);
+
+        // Às vezes coloca um segundo ônibus paralelo para pular de teto em teto!
+        if (freeForBus.length >= 2 && Math.random() < (isEasy ? 0.35 : 0.55)) {
+          const secondLane = freeForBus[1];
+          // Mantém sempre uma rota possível (se o 1º não tem rampa, o 2º ganha rampa ou deixa a 3ª livre!)
+          const secondHasRamp = !hasRamp ? Math.random() < 0.7 : Math.random() < 0.45;
+          spawnBusAt(s, secondLane, -SPAWN_Z - (Math.random() < 0.5 ? 0 : 4.5), secondHasRamp);
+        } else if (freeForBus.length >= 2 && Math.random() < 0.75) {
+          // Moedas na faixa livre ao lado
+          const sideLane = freeForBus[1];
+          spawnCoinsLine(s, sideLane, -SPAWN_Z + 3, 4, 3.6, 1.05);
+          if (s.powerSpawnTimer <= 0 && freeForBus.length >= 3) {
+            spawnPowerUpInLane(s, freeForBus[2], -SPAWN_Z - 2, 1.35);
+            s.powerSpawnTimer = isEasy ? 7.8 + Math.random() * 3.5 : 8.8 + Math.random() * 4.0;
+          }
+        }
+        return;
+      }
+
+      const availableLanes = lanes.filter((l) => !isLaneBlockedByBus(l, -SPAWN_Z, 7));
+      if (availableLanes.length === 0) return;
+
       const obsCount = isEasy
-        ? s.distance > 180 && Math.random() < 0.25
+        ? s.distance > 180 && availableLanes.length >= 2 && Math.random() < 0.25
           ? 2
           : 1
-        : Math.random() < Math.min(0.86, 0.58 + (s.challengeLevel - 1) * 0.06)
+        : availableLanes.length >= 2 &&
+          Math.random() < Math.min(0.86, 0.58 + (s.challengeLevel - 1) * 0.06)
         ? 2
         : 1;
 
       const used = new Set<number>();
       for (let i = 0; i < obsCount; i++) {
-        const lane = lanes[i];
+        const lane = availableLanes[i];
         used.add(lane);
         const lowChance = isEasy
           ? 0.42
@@ -569,8 +783,6 @@ export default function CorridaTurbo({
             ? factory.createHighObstacle(s.nextId)
             : factory.createLowObstacle();
 
-        // No Modo Desafio a partir do Nível 3, ondas com 1 obstáculo alto podem deslizar
-        // entre as faixas (nunca em ondas duplas, para sempre manter uma rota justa!)
         let moveAmp = 0;
         let moveSpeed = 0;
         const canSlide =
@@ -578,6 +790,7 @@ export default function CorridaTurbo({
           s.challengeLevel >= 3 &&
           obsCount === 1 &&
           kind === 'high' &&
+          availableLanes.length === 3 &&
           Math.random() < Math.min(0.68, 0.32 + (s.challengeLevel - 3) * 0.1);
         if (canSlide) {
           moveAmp = LANE_WIDTH;
@@ -628,54 +841,40 @@ export default function CorridaTurbo({
         }
       }
 
-      const freeLanes = lanes.filter((l) => !used.has(l));
+      const freeLanes = availableLanes.filter((l) => !used.has(l));
       if (freeLanes.length > 0 && Math.random() < 0.88) {
         const coinLane = freeLanes[Math.floor(Math.random() * freeLanes.length)];
-        const count = isEasy ? 3 : 4;
-        for (let k = 0; k < count; k++) {
-          const cz = -SPAWN_Z + 4 - k * 3.8;
-          const cm = factory.createCoin();
-          cm.position.set(laneToX(coinLane), 1.05, cz);
-          entitiesGroup.add(cm);
-          entities.push({
-            id: s.nextId++,
-            kind: 'coin',
-            lane: coinLane,
-            x: laneToX(coinLane),
-            z: cz,
-            baseY: 1.05,
-            collected: false,
-            hit: false,
-            scared: false,
-            phase: k * 0.5,
-            mesh: cm,
-          });
-        }
+        spawnCoinsLine(s, coinLane, -SPAWN_Z + 4, isEasy ? 3 : 4, 3.8, 1.05);
       }
 
-      if (s.turboSpawnTimer <= 0 && freeLanes.length > 0) {
-        const tLane = freeLanes[0];
-        const tm = factory.createTurbo();
-        tm.position.set(laneToX(tLane), 1.35, -SPAWN_Z - 6);
-        entitiesGroup.add(tm);
-        entities.push({
-          id: s.nextId++,
-          kind: 'turbo',
-          lane: tLane,
-          x: laneToX(tLane),
-          z: -SPAWN_Z - 6,
-          baseY: 1.35,
-          collected: false,
-          hit: false,
-          scared: false,
-          phase: 0,
-          mesh: tm,
-        });
-        s.turboSpawnTimer = isEasy ? 10.5 + Math.random() * 4 : 12 + Math.random() * 5;
+      if (s.powerSpawnTimer <= 0 && freeLanes.length > 0) {
+        const pLane = freeLanes[0];
+        spawnPowerUpInLane(s, pLane, -SPAWN_Z - 6, 1.35);
+        s.powerSpawnTimer = isEasy ? 7.8 + Math.random() * 3.5 : 8.8 + Math.random() * 4.0;
       }
     };
 
-    const triggerHit = (s: GameState, px: number, py: number) => {
+    const triggerHit = (s: GameState, px: number, py: number, hitEnt?: WorldEntity) => {
+      // Se tiver Escudo ativo, absorve a batida e joga o obstáculo pro espaço!
+      if (s.shieldActive) {
+        s.shieldActive = false;
+        s.invulnTimer = 1.45;
+        s.shakeTimer = 0.24;
+        s.shakeIntensity = 0.34;
+        s.expression = 'susto';
+        s.exprTimer = 0.65;
+        s.scareBubbleTimer = 0.85;
+        s.scareBubbleText = 'SALVO!';
+        if (hitEnt) {
+          entitiesGroup.remove(hitEnt.mesh);
+          hitEnt.collected = true;
+        }
+        spawnBurst(px, py + 1.4, 0, 'cyan', 18, 12);
+        pushBanner('🛡️ ESCUDO SALVOU!', '#38BDF8', s.lane, 34);
+        playSoundRef.current('spring');
+        return;
+      }
+
       s.lives -= 1;
       s.shakeTimer = 0.36;
       s.shakeIntensity = 0.52;
@@ -686,15 +885,26 @@ export default function CorridaTurbo({
         s.deathTimer = 0;
         s.expression = 'derrota';
         s.turboTimer = 0;
+        s.jetpackTimer = 0;
+        s.magnetTimer = 0;
+        s.sneakersTimer = 0;
+        s.shieldActive = false;
         s.scareBubbleTimer = 0;
         playerRig.updateFace('derrota', true);
         playerRig.setTurbo(false, s.time);
+        playerRig.setPowerEffects(
+          { jetpack: false, magnet: false, shield: false, sneakers: false },
+          s.time
+        );
         playSoundRef.current('hit');
         playSoundRef.current('gameover');
         setHud((prev) => ({
           ...prev,
           lives: 0,
           turboRatio: 0,
+          activePowers: [],
+          flying: false,
+          onBus: false,
           dying: true,
           expression: 'derrota',
           showScare: false,
@@ -775,11 +985,14 @@ export default function CorridaTurbo({
           : Math.min(2.15, 1.0 + s.distance * 0.00048 + s.time * 0.0045);
 
         const turboActive = s.turboTimer > 0;
-        s.speedFactor = baseTarget * (turboActive ? 1.44 : 1.0);
+        const flying = s.jetpackTimer > 0;
+        const magnetActive = s.magnetTimer > 0 || turboActive;
+        const sneakersActive = s.sneakersTimer > 0;
+        s.speedFactor = baseTarget * (turboActive ? 1.44 : flying ? 1.26 : 1.0);
         const worldSpeed = 28 * s.speedFactor;
 
         s.distance += worldSpeed * dt;
-        s.score += (turboActive ? 18 : 11) * s.speedFactor * dt;
+        s.score += (turboActive ? 18 : flying ? 16 : 11) * s.speedFactor * dt;
 
         // Nível progressivo no Modo Desafio (baseado em distância + tempo)
         if (!isEasy) {
@@ -801,11 +1014,47 @@ export default function CorridaTurbo({
 
         if (s.invulnTimer > 0) s.invulnTimer = Math.max(0, s.invulnTimer - dt);
         if (s.turboTimer > 0) s.turboTimer = Math.max(0, s.turboTimer - dt);
+        if (s.jetpackTimer > 0) {
+          s.jetpackTimer = Math.max(0, s.jetpackTimer - dt);
+          if (s.jetpackTimer === 0) {
+            // Aterrissagem segura ao terminar de voar!
+            s.invulnTimer = Math.max(s.invulnTimer, 1.35);
+            s.jumpVy = 0;
+            pushBanner('POUSANDO!', '#38BDF8', s.lane, 34);
+          }
+        }
+        if (s.magnetTimer > 0) s.magnetTimer = Math.max(0, s.magnetTimer - dt);
+        if (s.sneakersTimer > 0) s.sneakersTimer = Math.max(0, s.sneakersTimer - dt);
         if (s.scareCooldown > 0) s.scareCooldown = Math.max(0, s.scareCooldown - dt);
         if (s.scareBubbleTimer > 0) s.scareBubbleTimer = Math.max(0, s.scareBubbleTimer - dt);
         if (s.shakeTimer > 0) s.shakeTimer = Math.max(0, s.shakeTimer - dt);
         if (s.jumpBuffer > 0) s.jumpBuffer = Math.max(0, s.jumpBuffer - dt);
-        s.turboSpawnTimer -= dt;
+        s.powerSpawnTimer -= dt;
+
+        // Moedas aéreas enquanto VOANDO de mochila a jato!
+        if (s.jetpackTimer > 0.7) {
+          s.flyCoinTimer -= dt;
+          if (s.flyCoinTimer <= 0) {
+            s.flyCoinTimer = 0.42;
+            const airLane = (Math.floor(s.time * 0.7) + s.lane) % 3;
+            const cm = factory.createCoin();
+            cm.position.set(laneToX(airLane), FLY_HEIGHT + 0.85, -72);
+            entitiesGroup.add(cm);
+            entities.push({
+              id: s.nextId++,
+              kind: 'coin',
+              lane: airLane,
+              x: laneToX(airLane),
+              z: -72,
+              baseY: FLY_HEIGHT + 0.85,
+              collected: false,
+              hit: false,
+              scared: false,
+              phase: s.time,
+              mesh: cm,
+            });
+          }
+        }
 
         if (s.exprTimer > 0) {
           s.exprTimer = Math.max(0, s.exprTimer - dt);
@@ -813,7 +1062,7 @@ export default function CorridaTurbo({
             s.expression = 'feliz';
           }
         }
-        if (s.turboTimer > 0) {
+        if (s.turboTimer > 0 || s.jetpackTimer > 0) {
           s.expression = 'feliz';
         }
         playerRig.updateFace(s.expression);
@@ -830,84 +1079,169 @@ export default function CorridaTurbo({
         const prevLane = s.lanePos;
         s.lanePos += (s.lane - s.lanePos) * Math.min(1, dt * 15);
         const lateralVel = (s.lanePos - prevLane) / Math.max(0.001, dt);
-        s.laneTilt += (Math.max(-0.34, Math.min(0.34, -lateralVel * 0.032)) - s.laneTilt) * Math.min(1, dt * 14);
+        s.laneTilt +=
+          (Math.max(-0.34, Math.min(0.34, -lateralVel * 0.032)) - s.laneTilt) *
+          Math.min(1, dt * 14);
 
-        // Pulo
-        if (s.onGround && s.jumpBuffer > 0) {
-          s.jumpVy = JUMP_VELOCITY;
-          s.onGround = false;
-          s.jumpBuffer = 0;
-          playSoundRef.current('jump');
-          spawnBurst(laneToX(s.lanePos), 0.15, 0.2, 'white', 6, 4.5);
+        const px = laneToX(s.lanePos);
+
+        // Calcula altura do chão / rampa / teto do ônibus sob o jogador!
+        const BUS_HALF_W = BUS_WIDTH * 0.5;
+        const BUS_HALF_L = BUS_LENGTH * 0.5;
+        let surfaceY = 0;
+        for (const ent of entities) {
+          if (ent.kind !== 'bus' || ent.hit) continue;
+          const dxBus = Math.abs(ent.x - px);
+          if (dxBus > BUS_HALF_W + 0.36) continue;
+          const relZ = -ent.z;
+          // Em cima do teto plano do ônibus
+          if (relZ >= -BUS_HALF_L - 0.32 && relZ <= BUS_HALF_L + 0.3) {
+            if (s.jumpY >= BUS_HEIGHT - 0.9) {
+              surfaceY = Math.max(surfaceY, BUS_HEIGHT);
+            }
+          }
+          // Subindo pela rampa inclinada!
+          if (ent.hasRamp && relZ > BUS_HALF_L && relZ <= BUS_HALF_L + RAMP_LENGTH + 0.4) {
+            const t = Math.max(0, Math.min(1, 1 - (relZ - BUS_HALF_L) / RAMP_LENGTH));
+            const rampY = t * BUS_HEIGHT;
+            if (s.jumpY >= rampY - 1.2) {
+              surfaceY = Math.max(surfaceY, rampY);
+            }
+          }
         }
-        if (!s.onGround) {
-          s.jumpVy -= GRAVITY * dt;
-          s.jumpY += s.jumpVy * dt;
-          if (s.jumpY <= 0) {
-            s.jumpY = 0;
+        s.surfaceY = surfaceY;
+
+        // Voo (Mochila a Jato) ou Física de Pulo + Plataforma
+        if (s.jetpackTimer > 0) {
+          const targetFlyY = FLY_HEIGHT + Math.sin(s.time * 5.2) * 0.25;
+          s.jumpY += (targetFlyY - s.jumpY) * Math.min(1, dt * 6.5);
+          s.jumpVy = 0;
+          s.onGround = false;
+        } else {
+          if (s.onGround && s.jumpBuffer > 0) {
+            s.jumpVy = sneakersActive ? JUMP_VELOCITY_SUPER : JUMP_VELOCITY;
+            s.onGround = false;
+            s.jumpBuffer = 0;
+            playSoundRef.current(sneakersActive ? 'spring' : 'jump');
+            spawnBurst(px, surfaceY + 0.15, 0.2, sneakersActive ? 'gold' : 'white', 6, 4.5);
+          }
+
+          if (s.onGround && s.jumpY > surfaceY + 0.15) {
+            // Saiu do final do teto do ônibus -> começa a cair!
+            s.onGround = false;
             s.jumpVy = 0;
-            s.onGround = true;
-            spawnBurst(laneToX(s.lanePos), 0.15, 0.2, 'white', 5, 4.0);
+          } else if (s.onGround) {
+            s.jumpY = surfaceY;
+          }
+
+          if (!s.onGround) {
+            s.jumpVy -= GRAVITY * dt;
+            s.jumpY += s.jumpVy * dt;
+            if (s.jumpY <= surfaceY) {
+              s.jumpY = surfaceY;
+              s.jumpVy = 0;
+              s.onGround = true;
+              spawnBurst(px, surfaceY + 0.15, 0.2, 'white', 5, 4.0);
+            }
           }
         }
 
-        const px = laneToX(s.lanePos);
         const py = s.jumpY;
 
-        // Animação articulada de corrida / pulo / turbo
+        // Animação articulada de corrida / pulo / voo / turbo
         const stride = s.time * 14 * s.speedFactor;
         const bob = s.onGround ? Math.abs(Math.sin(stride)) * 0.18 : 0;
         playerRig.root.position.set(px, 0, 0);
         playerRig.bodyGroup.position.y = py + bob;
         playerRig.bodyGroup.rotation.z = s.laneTilt;
-        playerRig.bodyGroup.rotation.x = s.onGround ? (turboActive ? 0.28 : 0.12) : Math.max(-0.25, -s.jumpVy * 0.025);
-        playerRig.leftLeg.rotation.x = s.onGround ? Math.sin(stride) * 0.85 : 0.65;
-        playerRig.rightLeg.rotation.x = s.onGround ? -Math.sin(stride) * 0.85 : -0.5;
-        playerRig.leftArm.rotation.x = s.onGround ? -Math.sin(stride) * 0.85 : -1.1;
-        playerRig.rightArm.rotation.x = s.onGround ? Math.sin(stride) * 0.85 : -1.1;
-        playerRig.cape.rotation.x = 0.55 + Math.sin(s.time * 16) * 0.14 + (turboActive ? 0.35 : 0);
-        const sScale = Math.max(0.42, 1 - py * 0.12);
+        playerRig.bodyGroup.rotation.x = flying
+          ? 0.62
+          : s.onGround
+          ? turboActive
+            ? 0.28
+            : 0.12
+          : Math.max(-0.25, -s.jumpVy * 0.025);
+        playerRig.leftLeg.rotation.x = flying
+          ? 0.45 + Math.sin(s.time * 10) * 0.12
+          : s.onGround
+          ? Math.sin(stride) * 0.85
+          : 0.65;
+        playerRig.rightLeg.rotation.x = flying
+          ? 0.25 + Math.cos(s.time * 10) * 0.12
+          : s.onGround
+          ? -Math.sin(stride) * 0.85
+          : -0.5;
+        playerRig.leftArm.rotation.x = flying
+          ? -2.2
+          : s.onGround
+          ? -Math.sin(stride) * 0.85
+          : -1.1;
+        playerRig.rightArm.rotation.x = flying
+          ? -2.2
+          : s.onGround
+          ? Math.sin(stride) * 0.85
+          : -1.1;
+        playerRig.cape.rotation.x =
+          0.55 + Math.sin(s.time * 16) * 0.14 + (turboActive || flying ? 0.42 : 0);
+        // Sombra acompanha o chão OU o teto do ônibus!
+        playerRig.shadowDisc.position.y = surfaceY + 0.04;
+        const distAboveSurface = Math.max(0, py - surfaceY);
+        const sScale = Math.max(0.32, 1 - distAboveSurface * 0.11);
         playerRig.shadowDisc.scale.set(sScale, sScale, sScale);
         playerRig.setTurbo(turboActive, s.time);
+        playerRig.setPowerEffects(
+          {
+            jetpack: flying,
+            magnet: s.magnetTimer > 0,
+            shield: s.shieldActive,
+            sneakers: sneakersActive,
+          },
+          s.time
+        );
 
         // Piscar durante invencibilidade
         playerRig.bodyGroup.visible =
           s.invulnTimer <= 0 || Math.floor(s.invulnTimer * 14) % 2 === 0;
 
-        // Partículas de rastro (Turbo arco-íris ou poeira sutil)
+        // Partículas de rastro (Turbo arco-íris, chamas de voo ou poeira sutil)
         s.dustTimer -= dt;
-        if (turboActive && s.dustTimer <= 0) {
+        if (flying && s.dustTimer <= 0) {
+          s.dustTimer = 0.032;
+          spawnBurst(px - 0.25, py + 0.7, 0.75, 'cyan', 1, 2.8);
+          spawnBurst(px + 0.25, py + 0.7, 0.75, 'orange', 1, 2.8);
+        } else if (turboActive && s.dustTimer <= 0) {
           s.dustTimer = 0.028;
           const rk = rainbowKeys[Math.floor(s.time * 24) % rainbowKeys.length];
           spawnBurst(px + (Math.random() - 0.5) * 0.7, py + 0.9, 0.9, rk, 1, 3.5);
         } else if (s.onGround && s.dustTimer <= 0) {
           s.dustTimer = 0.1;
-          spawnBurst(px + (Math.random() - 0.5) * 0.4, 0.12, 0.45, 'white', 1, 2.2);
+          spawnBurst(px + (Math.random() - 0.5) * 0.4, surfaceY + 0.12, 0.45, 'white', 1, 2.2);
         }
 
-        // Spawn de novas waves (mais rápido em níveis altos, preservando distância segura)
+        // Spawn de novas waves
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
           spawnWave(s);
           const intervalBase = isEasy ? 1.48 : 1.04;
-          const intervalMin = isEasy ? 1.05 : 0.44;
+          const intervalMin = isEasy ? 1.05 : 0.48;
           s.spawnTimer = Math.max(intervalMin, intervalBase / Math.max(0.7, baseTarget));
         }
 
-        // Atualiza entidades (movimento, imã, susto, colisão)
+        // Atualiza entidades (movimento, ímã, susto, colisão)
         for (const ent of entities) {
           ent.z += worldSpeed * dt;
 
           if (ent.kind === 'coin') {
             ent.mesh.rotation.y += dt * 4.2;
             const bobY = ent.baseY + Math.sin(s.time * 5 + ent.phase) * 0.22;
-            if (turboActive && !ent.collected && ent.z > -22 && ent.z < 3) {
-              ent.x += (px - ent.x) * Math.min(1, dt * 11);
+            if (magnetActive && !ent.collected && ent.z > -24 && ent.z < 3.5) {
+              ent.x += (px - ent.x) * Math.min(1, dt * 13);
+              ent.baseY += (py + 1.2 - ent.baseY) * Math.min(1, dt * 11);
               ent.lane = Math.round(ent.x / LANE_WIDTH + 1);
             }
-            ent.mesh.position.set(ent.x, bobY, ent.z);
-          } else if (ent.kind === 'turbo') {
-            ent.mesh.position.set(ent.x, ent.baseY + Math.sin(s.time * 6) * 0.25, ent.z);
+            ent.mesh.position.set(ent.x, magnetActive ? ent.baseY : bobY, ent.z);
+          } else if (ent.kind === 'powerup') {
+            ent.mesh.position.set(ent.x, ent.baseY + Math.sin(s.time * 6 + ent.phase) * 0.26, ent.z);
             ent.mesh.rotation.y += dt * 3;
             const r1 = ent.mesh.getObjectByName('ring1');
             const r2 = ent.mesh.getObjectByName('ring2');
@@ -920,6 +1254,16 @@ export default function CorridaTurbo({
               arrow.position.y = 1.56 + Math.sin(s.time * 8 + ent.phase) * 0.16;
               arrow.rotation.y += dt * 2.5;
             }
+          } else if (ent.kind === 'bus') {
+            ent.mesh.position.z = ent.z;
+            if (ent.hasRamp) {
+              for (let ai = 0; ai < 3; ai++) {
+                const arrow = ent.mesh.getObjectByName(`rampArrow${ai}`);
+                if (arrow) {
+                  arrow.visible = Math.floor(s.time * 7 + ai) % 3 !== 0;
+                }
+              }
+            }
           } else {
             if (ent.moveAmp && ent.moveSpeed) {
               ent.x = Math.sin(s.time * ent.moveSpeed + ent.phase) * ent.moveAmp;
@@ -930,16 +1274,23 @@ export default function CorridaTurbo({
 
           const dx = Math.abs(ent.x - px);
 
-          // Susto ao passar raspando em obstáculo
+          // Susto ao passar raspando em obstáculo (ignora se estiver voando)
           if (
             (ent.kind === 'high' || ent.kind === 'low') &&
             !ent.hit &&
             !ent.scared &&
             !turboActive &&
+            !flying &&
             s.invulnTimer <= 0
           ) {
-            const nearSame = dx < 1.35 && ent.z > -15 && ent.z < -4.2 && !(ent.kind === 'low' && py > 1.25);
-            const nearSide = dx >= 1.35 && dx < LANE_WIDTH + 0.35 && ent.z > -4.5 && ent.z < 1.0;
+            const nearSame =
+              dx < 1.35 &&
+              ent.z > -15 &&
+              ent.z < -4.2 &&
+              !(ent.kind === 'low' && py > 1.25) &&
+              py < 2.2;
+            const nearSide =
+              dx >= 1.35 && dx < LANE_WIDTH + 0.35 && ent.z > -4.5 && ent.z < 1.0 && py < 2.2;
             if (nearSame || nearSide) {
               ent.scared = true;
               s.expression = 'susto';
@@ -956,9 +1307,10 @@ export default function CorridaTurbo({
 
           // Coleta de moedas (converte 1 moeda na carteira a cada 3 coletadas na pista)
           if (ent.kind === 'coin' && !ent.collected) {
-            const tolX = turboActive ? 2.1 : 1.35;
-            const tolY = ent.baseY <= 1.3 || py >= 0.7 || turboActive;
-            if (Math.abs(ent.z) < 1.9 && dx < tolX && tolY) {
+            const tolX = magnetActive ? 2.2 : 1.4;
+            const dy = Math.abs(ent.baseY - (py + 1.05));
+            const tolY = magnetActive ? 2.9 : 1.85;
+            if (Math.abs(ent.z) < 2.0 && dx < tolX && dy < tolY) {
               ent.collected = true;
               entitiesGroup.remove(ent.mesh);
               s.trackCoins += 1;
@@ -976,29 +1328,85 @@ export default function CorridaTurbo({
               playSoundRef.current('coin');
               if (s.exprTimer < 0.25) s.expression = 'feliz';
             }
-          } else if (ent.kind === 'turbo' && !ent.collected) {
-            if (Math.abs(ent.z) < 2.1 && dx < 1.5) {
+          } else if (ent.kind === 'powerup' && !ent.collected) {
+            const dy = Math.abs(ent.baseY - (py + 1.1));
+            if (Math.abs(ent.z) < 2.3 && dx < 1.55 && dy < 2.2) {
               ent.collected = true;
               entitiesGroup.remove(ent.mesh);
-              s.turboTimer = s.turboMax;
               s.score += 50;
               s.expression = 'feliz';
               s.exprTimer = 0;
               s.scareBubbleTimer = 0;
               playerRig.updateFace('feliz', true);
-              spawnBurst(px, py + 1.5, 0, 'gold', 14, 12);
-              spawnBurst(px, py + 1.5, 0, 'cyan', 10, 10);
-              pushBanner('⚡ TURBO!!', '#FFE066', s.lane, 34);
-              playSoundRef.current('turbo');
+
+              switch (ent.powerType) {
+                case 'jetpack':
+                  s.jetpackTimer = s.jetpackMax;
+                  s.flyCoinTimer = 0.1;
+                  spawnBurst(px, py + 1.5, 0, 'cyan', 16, 12);
+                  spawnBurst(px, py + 1.5, 0, 'orange', 12, 11);
+                  pushBanner('🚀 VOANDO!!', '#38BDF8', s.lane, 32);
+                  playSoundRef.current('turbo');
+                  break;
+                case 'magnet':
+                  s.magnetTimer = s.magnetMax;
+                  spawnBurst(px, py + 1.5, 0, 'pink', 14, 11);
+                  pushBanner('🧲 ÍMÃ ATIVO!', '#FB7185', s.lane, 34);
+                  playSoundRef.current('unlock');
+                  break;
+                case 'shield':
+                  s.shieldActive = true;
+                  spawnBurst(px, py + 1.5, 0, 'cyan', 14, 10);
+                  pushBanner('🛡️ ESCUDO!', '#7DD3FC', s.lane, 34);
+                  playSoundRef.current('unlock');
+                  break;
+                case 'sneakers':
+                  s.sneakersTimer = s.sneakersMax;
+                  spawnBurst(px, py + 1.2, 0, 'gold', 14, 10);
+                  pushBanner('👟 SUPER PULO!', '#4ADE80', s.lane, 34);
+                  playSoundRef.current('spring');
+                  break;
+                case 'turbo':
+                default:
+                  s.turboTimer = s.turboMax;
+                  spawnBurst(px, py + 1.5, 0, 'gold', 14, 12);
+                  spawnBurst(px, py + 1.5, 0, 'cyan', 10, 10);
+                  pushBanner('⚡ TURBO!!', '#FFE066', s.lane, 34);
+                  playSoundRef.current('turbo');
+                  break;
+              }
             }
-          } else if ((ent.kind === 'high' || ent.kind === 'low') && !ent.hit) {
+          } else if (ent.kind === 'bus' && !ent.hit && !flying) {
+            const relZ = -ent.z;
+            const insideBody = relZ >= -BUS_HALF_L + 0.25 && relZ <= BUS_HALF_L + 0.12;
+            if (insideBody && dx < 1.24) {
+              const safelyOnRoof = py >= BUS_HEIGHT - 0.9;
+              const exitingRamp =
+                ent.hasRamp && relZ >= BUS_HALF_L - 0.7 && py >= BUS_HEIGHT - 1.35;
+              if (!safelyOnRoof && !exitingRamp) {
+                ent.hit = true;
+                if (turboActive) {
+                  entitiesGroup.remove(ent.mesh);
+                  s.score += 35;
+                  s.shakeTimer = 0.18;
+                  s.shakeIntensity = 0.32;
+                  spawnBurst(ent.x, 1.4, 0, 'orange', 16, 14);
+                  spawnBurst(ent.x, 1.4, 0, 'gold', 12, 12);
+                  pushBanner('BUM! +35', '#FFE066', s.lane, 36);
+                  playSoundRef.current('hit');
+                } else if (s.invulnTimer <= 0) {
+                  triggerHit(s, px, py, ent);
+                }
+              }
+            }
+          } else if ((ent.kind === 'high' || ent.kind === 'low') && !ent.hit && !flying) {
             const hitDepth = ent.kind === 'high' ? 1.85 : 1.15;
             if (Math.abs(ent.z) < hitDepth && dx < 1.18) {
               const clearedLow = ent.kind === 'low' && py >= 1.18;
-              if (!clearedLow) {
+              const clearedHigh = ent.kind === 'high' && py >= 2.15;
+              if (!clearedLow && !clearedHigh) {
                 ent.hit = true;
                 if (turboActive) {
-                  // Explode o obstáculo no modo TURBO!
                   entitiesGroup.remove(ent.mesh);
                   s.score += 25;
                   s.shakeTimer = 0.16;
@@ -1008,7 +1416,7 @@ export default function CorridaTurbo({
                   pushBanner('BUM! +25', '#FFE066', s.lane, 36);
                   playSoundRef.current('hit');
                 } else if (s.invulnTimer <= 0) {
-                  triggerHit(s, px, py);
+                  triggerHit(s, px, py, ent);
                 }
               }
             }
@@ -1017,7 +1425,8 @@ export default function CorridaTurbo({
 
         entities = entities.filter((e) => {
           if (e.collected || (e.hit && turboActive)) return false;
-          if (e.z > 14) {
+          const cleanupZ = e.kind === 'bus' ? BUS_LENGTH + RAMP_LENGTH + 14 : 14;
+          if (e.z > cleanupZ) {
             entitiesGroup.remove(e.mesh);
             return false;
           }
@@ -1065,9 +1474,10 @@ export default function CorridaTurbo({
         }
       }
 
-      // Câmera dinâmica 3D (FOV warp no Turbo + shake + acompanhamento suave da faixa)
+      // Câmera dinâmica 3D (sobe e afasta quando VOANDO ou em cima do ônibus!)
       const baseFov = isPortrait ? 68 : 56;
-      const targetFov = s.turboTimer > 0 ? baseFov + 11 : baseFov;
+      const targetFov =
+        s.turboTimer > 0 ? baseFov + 11 : s.jetpackTimer > 0 ? baseFov + 8 : baseFov;
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
         camera.updateProjectionMatrix();
@@ -1078,10 +1488,14 @@ export default function CorridaTurbo({
         s.shakeTimer > 0 ? (Math.random() - 0.5) * s.shakeIntensity * 1.4 : 0;
 
       const camTargetX = laneToX(s.lanePos) * 0.52;
+      const targetCamY =
+        (isPortrait ? 6.1 : 5.3) + s.jumpY * (s.jetpackTimer > 0 ? 0.62 : 0.45);
+      const targetCamZ =
+        (isPortrait ? 10.6 : 9.0) + (s.jetpackTimer > 0 ? 2.1 : 0);
       camera.position.x += (camTargetX - camera.position.x) * Math.min(1, dt * 7) + shakeX;
-      camera.position.y = (isPortrait ? 6.1 : 5.3) + s.jumpY * 0.25 + shakeY;
-      camera.position.z = isPortrait ? 10.6 : 9.0;
-      camera.lookAt(laneToX(s.lanePos) * 0.25, 1.9 + s.jumpY * 0.2, -16);
+      camera.position.y += (targetCamY - camera.position.y) * Math.min(1, dt * 7) + shakeY;
+      camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 6);
+      camera.lookAt(laneToX(s.lanePos) * 0.25, 1.9 + s.jumpY * 0.42, -16);
       camera.rotation.z = s.laneTilt * 0.14;
 
       renderer.render(scene, camera);
@@ -1089,6 +1503,53 @@ export default function CorridaTurbo({
       // Sync leve do HUD React (~12Hz)
       if (now - hudSyncRef.current > 80) {
         hudSyncRef.current = now;
+        const activePowers: ActivePowerHud[] = [];
+        if (s.jetpackTimer > 0) {
+          activePowers.push({
+            type: 'jetpack',
+            label: 'VOANDO',
+            emoji: '🚀',
+            ratio: s.jetpackTimer / s.jetpackMax,
+            colorClass: 'from-sky-400 to-orange-400',
+          });
+        }
+        if (s.turboTimer > 0) {
+          activePowers.push({
+            type: 'turbo',
+            label: 'TURBO',
+            emoji: '⚡',
+            ratio: s.turboTimer / s.turboMax,
+            colorClass: 'from-pink-500 via-yellow-300 to-cyan-400',
+          });
+        }
+        if (s.magnetTimer > 0) {
+          activePowers.push({
+            type: 'magnet',
+            label: 'ÍMÃ',
+            emoji: '🧲',
+            ratio: s.magnetTimer / s.magnetMax,
+            colorClass: 'from-rose-400 to-red-500',
+          });
+        }
+        if (s.sneakersTimer > 0) {
+          activePowers.push({
+            type: 'sneakers',
+            label: 'SUPER PULO',
+            emoji: '👟',
+            ratio: s.sneakersTimer / s.sneakersMax,
+            colorClass: 'from-emerald-400 to-lime-400',
+          });
+        }
+        if (s.shieldActive) {
+          activePowers.push({
+            type: 'shield',
+            label: 'ESCUDO',
+            emoji: '🛡️',
+            ratio: 1,
+            colorClass: 'from-cyan-300 to-blue-500',
+          });
+        }
+
         setHud({
           score: Math.floor(s.score),
           meters: Math.floor(s.distance),
@@ -1096,6 +1557,9 @@ export default function CorridaTurbo({
           lives: s.lives,
           maxLives: s.maxLives,
           turboRatio: s.turboTimer > 0 ? s.turboTimer / s.turboMax : 0,
+          activePowers,
+          onBus: s.surfaceY >= BUS_HEIGHT - 0.1 && s.jetpackTimer <= 0,
+          flying: s.jetpackTimer > 0,
           paused: s.phase === 'paused',
           showHint: !s.hasInteracted && s.time < 5.5,
           dying: s.phase === 'dying',
@@ -1287,18 +1751,32 @@ export default function CorridaTurbo({
           </div>
         </div>
 
-        {/* Barra de TURBO ativa no centro (desktop/tablet) */}
-        {hud.turboRatio > 0 && (
-          <div className="hidden sm:flex flex-col items-center gap-1 bg-slate-900/70 rounded-2xl px-3 py-1.5 border-2 border-yellow-300 shadow-lg">
-            <span className="text-xs font-black tracking-wide text-yellow-300 animate-pulse">
-              ⚡ TURBO 3D!
-            </span>
-            <div className="w-28 md:w-32 h-2.5 rounded-full bg-white/25 overflow-hidden">
+        {/* Chips de poderes ativos no centro (desktop/tablet) */}
+        {(hud.activePowers.length > 0 || hud.onBus) && (
+          <div className="hidden sm:flex flex-wrap items-center justify-center gap-1.5 max-w-[360px]">
+            {hud.onBus && (
+              <div className="flex items-center gap-1 bg-amber-400/95 rounded-full px-2.5 py-1 border-2 border-white shadow-md">
+                <span className="text-[11px] font-black text-amber-950">🚌 NO TETO!</span>
+              </div>
+            )}
+            {hud.activePowers.map((pw) => (
               <div
-                className="h-full rounded-full bg-gradient-to-r from-pink-500 via-yellow-300 to-cyan-400 transition-all duration-75"
-                style={{ width: `${Math.max(4, hud.turboRatio * 100)}%` }}
-              />
-            </div>
+                key={pw.type}
+                className="flex flex-col items-center gap-0.5 bg-slate-900/75 rounded-2xl px-2.5 py-1 border-2 border-white/85 shadow-lg"
+              >
+                <span className="text-[10px] font-black tracking-wide text-white whitespace-nowrap">
+                  {pw.emoji} {pw.label}
+                </span>
+                {pw.type !== 'shield' && (
+                  <div className="w-16 h-1.5 rounded-full bg-white/25 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${pw.colorClass} transition-all duration-75`}
+                      style={{ width: `${Math.max(4, pw.ratio * 100)}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
 
@@ -1344,23 +1822,35 @@ export default function CorridaTurbo({
         </div>
       </div>
 
-      {/* Barra de TURBO ativa compacta no mobile (abaixo do HUD sem sobrepor em 360px) */}
-      {hud.turboRatio > 0 && (
+      {/* Chips de poderes ativos compactos no mobile */}
+      {(hud.activePowers.length > 0 || hud.onBus) && (
         <div
-          className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 sm:hidden"
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 sm:hidden flex flex-wrap justify-center gap-1.5 max-w-[92%]"
           style={{ top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 108px)' }}
         >
-          <div className="flex items-center gap-2 bg-slate-900/70 rounded-full px-3 py-1 border-2 border-yellow-300 shadow-lg">
-            <span className="text-[11px] font-black tracking-wide text-yellow-300 animate-pulse">
-              ⚡ TURBO
-            </span>
-            <div className="w-20 h-2 rounded-full bg-white/25 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-pink-500 via-yellow-300 to-cyan-400 transition-all duration-75"
-                style={{ width: `${Math.max(4, hud.turboRatio * 100)}%` }}
-              />
+          {hud.onBus && (
+            <div className="flex items-center gap-1 bg-amber-400/95 rounded-full px-2.5 py-0.5 border-2 border-white shadow-md">
+              <span className="text-[10px] font-black text-amber-950">🚌 NO TETO!</span>
             </div>
-          </div>
+          )}
+          {hud.activePowers.map((pw) => (
+            <div
+              key={pw.type}
+              className="flex items-center gap-1.5 bg-slate-900/75 rounded-full px-2.5 py-1 border-2 border-white/85 shadow-lg"
+            >
+              <span className="text-[10px] font-black tracking-wide text-white whitespace-nowrap">
+                {pw.emoji} {pw.label}
+              </span>
+              {pw.type !== 'shield' && (
+                <div className="w-10 h-1.5 rounded-full bg-white/25 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full bg-gradient-to-r ${pw.colorClass} transition-all duration-75`}
+                    style={{ width: `${Math.max(4, pw.ratio * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -1403,7 +1893,7 @@ export default function CorridaTurbo({
         >
           <div className="rounded-2xl bg-white/94 border-[3px] border-amber-300 px-4 py-1.5 shadow-lg text-center animate-bounce">
             <p className="text-xs sm:text-base font-black text-indigo-800 whitespace-nowrap">
-              Vai, {playerName}! Deslize ou use ← ↑ →
+              Suba nos ônibus pelas rampas! ← ↑ →
             </p>
           </div>
         </div>

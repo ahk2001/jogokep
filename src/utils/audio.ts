@@ -2,10 +2,65 @@ import type { SoundEffect } from '../types/arcade';
 
 type ExtendedAudioContextState = AudioContextState | 'interrupted';
 
+interface NavigatorWithAudioSession extends Navigator {
+  audioSession?: {
+    type: 'auto' | 'playback' | 'transient' | 'transient-solo' | 'ambient' | 'play-and-record';
+  };
+}
+
+// WAV PCM silencioso mínimo para forçar o canal "playback" no iOS Safari (ignora chave de silêncio)
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 let audioCtx: AudioContext | null = null;
+let masterGain: GainNode | null = null;
 let globalSoundEnabled = true;
 let listenersInstalled = false;
 let silentUnlockPlayed = false;
+let htmlAudioUnlocked = false;
+let silentHtmlAudio: HTMLAudioElement | null = null;
+
+function setIosAudioSessionPlayback(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const nav = navigator as NavigatorWithAudioSession;
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Navegador sem suporte a AudioSession API
+  }
+}
+
+function playSilentHtmlAudio(): void {
+  if (typeof Audio === 'undefined' || htmlAudioUnlocked) return;
+  try {
+    if (!silentHtmlAudio) {
+      silentHtmlAudio = new Audio(SILENT_WAV_DATA_URI);
+      silentHtmlAudio.setAttribute('playsinline', '');
+      silentHtmlAudio.preload = 'auto';
+      silentHtmlAudio.volume = 0.01;
+    }
+    const promise = silentHtmlAudio.play();
+    if (promise && typeof promise.then === 'function') {
+      promise
+        .then(() => {
+          htmlAudioUnlocked = true;
+          try {
+            silentHtmlAudio?.pause();
+            if (silentHtmlAudio) silentHtmlAudio.currentTime = 0;
+          } catch {
+            // Silencioso
+          }
+        })
+        .catch(() => {
+          // Tenta novamente no próximo gesto do usuário
+        });
+    }
+  } catch {
+    // Silencioso
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -16,11 +71,27 @@ function getAudioContext(): AudioContext | null {
     if (!AudioCtx) return null;
     try {
       audioCtx = new AudioCtx();
+      // Bus master com leve reforço e compressor para soar alto e limpo no alto-falante do iPhone
+      const compressor = audioCtx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-16, audioCtx.currentTime);
+      compressor.knee.setValueAtTime(12, audioCtx.currentTime);
+      compressor.ratio.setValueAtTime(4, audioCtx.currentTime);
+      compressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+      compressor.release.setValueAtTime(0.15, audioCtx.currentTime);
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.setValueAtTime(1.55, audioCtx.currentTime);
+      masterGain.connect(compressor);
+      compressor.connect(audioCtx.destination);
     } catch {
       return null;
     }
   }
   return audioCtx;
+}
+
+function getOutputNode(ctx: AudioContext): AudioNode {
+  return masterGain ?? ctx.destination;
 }
 
 function isContextPaused(ctx: AudioContext): boolean {
@@ -35,25 +106,34 @@ function playSilentBuffer(ctx: AudioContext): void {
     source.buffer = buffer;
     source.connect(ctx.destination);
     source.start(0);
-    silentUnlockPlayed = true;
+    if (ctx.state === 'running') {
+      silentUnlockPlayed = true;
+    }
   } catch {
     // Silencioso
   }
 }
 
 export function unlockAudio(): void {
+  setIosAudioSessionPlayback();
+  playSilentHtmlAudio();
+
   const ctx = getAudioContext();
   if (!ctx) return;
 
   const wasPaused = isContextPaused(ctx);
   if (wasPaused) {
-    ctx.resume().catch(() => {
-      // Ignora erro caso o navegador ainda exija interação do usuário
-    });
+    ctx
+      .resume()
+      .then(() => {
+        playSilentBuffer(ctx);
+      })
+      .catch(() => {
+        // Ignora erro caso o navegador ainda exija interação do usuário
+      });
   }
 
-  // No iOS Safari, tocar um buffer silencioso de 1 sample no primeiro gesto
-  // (ou após interrupção do sistema) destrava o AudioContext de vez.
+  // No iOS Safari, só marca como destravado quando o contexto realmente entrar em "running"
   if (!silentUnlockPlayed || wasPaused) {
     playSilentBuffer(ctx);
   }
@@ -61,13 +141,14 @@ export function unlockAudio(): void {
 
 function handleGestureUnlock(): void {
   const ctx = getAudioContext();
-  if (!ctx || !silentUnlockPlayed || isContextPaused(ctx)) {
+  if (!ctx || !silentUnlockPlayed || !htmlAudioUnlocked || isContextPaused(ctx)) {
     unlockAudio();
   }
 }
 
 function handleVisibilityChange(): void {
   if (typeof document === 'undefined' || document.hidden) return;
+  setIosAudioSessionPlayback();
   const ctx = audioCtx;
   if (ctx && isContextPaused(ctx)) {
     ctx.resume().catch(() => {});
@@ -75,6 +156,7 @@ function handleVisibilityChange(): void {
 }
 
 function handlePageShow(): void {
+  setIosAudioSessionPlayback();
   const ctx = audioCtx;
   if (ctx && isContextPaused(ctx)) {
     ctx.resume().catch(() => {});
@@ -85,15 +167,18 @@ function installGlobalAudioListeners(): void {
   if (listenersInstalled || typeof window === 'undefined') return;
   listenersInstalled = true;
 
-  const passiveOpts: AddEventListenerOptions = { passive: true };
+  setIosAudioSessionPlayback();
+
+  const passiveOpts: AddEventListenerOptions = { passive: true, capture: true };
   window.addEventListener('touchstart', handleGestureUnlock, passiveOpts);
   window.addEventListener('touchend', handleGestureUnlock, passiveOpts);
-  window.addEventListener('pointerdown', handleGestureUnlock, passiveOpts);
+  window.addEventListener('pointerup', handleGestureUnlock, passiveOpts);
   window.addEventListener('click', handleGestureUnlock, passiveOpts);
-  window.addEventListener('pageshow', handlePageShow, passiveOpts);
+  window.addEventListener('keydown', handleGestureUnlock, passiveOpts);
+  window.addEventListener('pageshow', handlePageShow, { passive: true });
 
   if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', handleVisibilityChange, passiveOpts);
+    document.addEventListener('visibilitychange', handleVisibilityChange, { passive: true });
   }
 }
 
@@ -133,7 +218,7 @@ function playTone(
   vol.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
 
   osc.connect(vol);
-  vol.connect(ctx.destination);
+  vol.connect(getOutputNode(ctx));
   osc.start(now);
   osc.stop(now + opts.duration + 0.03);
 }
@@ -177,7 +262,7 @@ function playNoiseBurst(
 
   noise.connect(filter);
   filter.connect(vol);
-  vol.connect(ctx.destination);
+  vol.connect(getOutputNode(ctx));
   noise.start(now);
   noise.stop(now + opts.duration + 0.02);
 }
@@ -186,13 +271,29 @@ export function playSfx(sfx: SoundEffect, enabled?: boolean): void {
   const isEnabled = enabled !== undefined ? enabled : globalSoundEnabled;
   if (!isEnabled) return;
 
+  setIosAudioSessionPlayback();
   const ctx = getAudioContext();
   if (!ctx) return;
 
   if (isContextPaused(ctx)) {
-    ctx.resume().catch(() => {});
+    const requestedAt = Date.now();
+    ctx
+      .resume()
+      .then(() => {
+        playSilentBuffer(ctx);
+        // Só dispara se o resume completou rápido para não tocar som atrasado
+        if (Date.now() - requestedAt < 400) {
+          dispatchSfx(ctx, sfx);
+        }
+      })
+      .catch(() => {});
+    return;
   }
 
+  dispatchSfx(ctx, sfx);
+}
+
+function dispatchSfx(ctx: AudioContext, sfx: SoundEffect): void {
   const now = ctx.currentTime;
 
   try {

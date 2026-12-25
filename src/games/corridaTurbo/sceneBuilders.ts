@@ -9,6 +9,13 @@ export const ROAD_WIDTH = LANE_WIDTH * 3 + 0.9; // ~9.15
 export const SEGMENT_LENGTH = 36;
 export const NUM_SEGMENTS = 5;
 
+export const BUS_WIDTH = 2.32;
+export const BUS_HEIGHT = 2.55;
+export const BUS_LENGTH = 11.4;
+export const RAMP_LENGTH = 6.2;
+
+export type PowerUpType = 'turbo' | 'jetpack' | 'magnet' | 'shield' | 'sneakers';
+
 export interface PlayerRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -19,6 +26,13 @@ export interface PlayerRig {
   cape: THREE.Mesh;
   headGroup: THREE.Group;
   auraMesh: THREE.Mesh;
+  jetpackGroup: THREE.Group;
+  jetFlameLeft: THREE.Mesh;
+  jetFlameRight: THREE.Mesh;
+  magnetRing: THREE.Mesh;
+  shieldBubble: THREE.Mesh;
+  sneakerGlowLeft: THREE.Mesh;
+  sneakerGlowRight: THREE.Mesh;
   shadowDisc: THREE.Mesh;
   faceCanvas: HTMLCanvasElement;
   faceTexture: THREE.CanvasTexture;
@@ -28,6 +42,15 @@ export interface PlayerRig {
   faceLoaded: boolean;
   updateFace: (expression: Expression, force?: boolean) => void;
   setTurbo: (active: boolean, time: number) => void;
+  setPowerEffects: (
+    effects: {
+      jetpack: boolean;
+      magnet: boolean;
+      shield: boolean;
+      sneakers: boolean;
+    },
+    time: number
+  ) => void;
   dispose: () => void;
 }
 
@@ -770,7 +793,98 @@ export function createPlayerRig(characterId: CharacterId): PlayerRig {
   auraMesh.visible = false;
   root.add(auraMesh);
 
-  // Sombra suave extra colada no chão para leitura perfeita do pulo
+  // --- Mochila a Jato (VOAR / Jetpack) nas costas ---
+  const jetpackGroup = new THREE.Group();
+  jetpackGroup.position.set(0, 1.52, 0.44);
+  jetpackGroup.visible = false;
+  bodyGroup.add(jetpackGroup);
+
+  const jetTankGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.85, 10);
+  const jetTankMat = new THREE.MeshStandardMaterial({
+    color: '#F97316',
+    metalness: 0.55,
+    roughness: 0.25,
+    emissive: '#EA580C',
+    emissiveIntensity: 0.25,
+  });
+  const jetWingGeo = new THREE.BoxGeometry(1.55, 0.14, 0.45);
+  const jetWingMat = new THREE.MeshStandardMaterial({
+    color: '#38BDF8',
+    metalness: 0.45,
+    roughness: 0.22,
+    emissive: '#0284C7',
+    emissiveIntensity: 0.35,
+  });
+  const jetFlameGeo = new THREE.ConeGeometry(0.18, 0.95, 8);
+  jetFlameGeo.rotateX(Math.PI);
+  const jetFlameMat = new THREE.MeshBasicMaterial({
+    color: '#38BDF8',
+    transparent: true,
+    opacity: 0.92,
+  });
+
+  const jetWing = new THREE.Mesh(jetWingGeo, jetWingMat);
+  jetWing.position.set(0, 0.24, 0.04);
+  jetpackGroup.add(jetWing);
+
+  [-0.24, 0.24].forEach((tx) => {
+    const tank = new THREE.Mesh(jetTankGeo, jetTankMat);
+    tank.position.set(tx, 0, 0);
+    jetpackGroup.add(tank);
+  });
+
+  const jetFlameLeft = new THREE.Mesh(jetFlameGeo, jetFlameMat);
+  jetFlameLeft.position.set(-0.24, -0.78, 0);
+  jetpackGroup.add(jetFlameLeft);
+  const jetFlameRight = new THREE.Mesh(jetFlameGeo, jetFlameMat);
+  jetFlameRight.position.set(0.24, -0.78, 0);
+  jetpackGroup.add(jetFlameRight);
+
+  // --- Anel do Ímã de Moedas ---
+  const magnetRingGeo = new THREE.TorusGeometry(1.38, 0.06, 8, 28);
+  magnetRingGeo.rotateX(Math.PI / 2);
+  const magnetRingMat = new THREE.MeshBasicMaterial({
+    color: '#F43F5E',
+    transparent: true,
+    opacity: 0.78,
+  });
+  const magnetRing = new THREE.Mesh(magnetRingGeo, magnetRingMat);
+  magnetRing.position.y = 1.4;
+  magnetRing.visible = false;
+  bodyGroup.add(magnetRing);
+
+  // --- Bolha do Escudo ---
+  const shieldGeo = new THREE.SphereGeometry(1.58, 18, 14);
+  const shieldMat = new THREE.MeshBasicMaterial({
+    color: '#38BDF8',
+    transparent: true,
+    opacity: 0.24,
+    wireframe: false,
+    depthWrite: false,
+  });
+  const shieldBubble = new THREE.Mesh(shieldGeo, shieldMat);
+  shieldBubble.position.y = 1.5;
+  shieldBubble.visible = false;
+  bodyGroup.add(shieldBubble);
+
+  // --- Brilho nos pés (Tênis Super Pulo) ---
+  const sneakerGlowGeo = new THREE.TorusGeometry(0.32, 0.065, 8, 16);
+  sneakerGlowGeo.rotateX(Math.PI / 2);
+  const sneakerGlowMat = new THREE.MeshBasicMaterial({
+    color: '#4ADE80',
+    transparent: true,
+    opacity: 0.9,
+  });
+  const sneakerGlowLeft = new THREE.Mesh(sneakerGlowGeo, sneakerGlowMat);
+  sneakerGlowLeft.position.set(0, -0.84, -0.05);
+  sneakerGlowLeft.visible = false;
+  leftLeg.add(sneakerGlowLeft);
+  const sneakerGlowRight = new THREE.Mesh(sneakerGlowGeo, sneakerGlowMat);
+  sneakerGlowRight.position.set(0, -0.84, -0.05);
+  sneakerGlowRight.visible = false;
+  rightLeg.add(sneakerGlowRight);
+
+  // Sombra suave extra colada no chão/teto para leitura perfeita do pulo
   const shadowGeo = new THREE.CircleGeometry(0.85, 20);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -811,6 +925,47 @@ export function createPlayerRig(characterId: CharacterId): PlayerRig {
     }
   };
 
+  const setPowerEffects = (
+    effects: {
+      jetpack: boolean;
+      magnet: boolean;
+      shield: boolean;
+      sneakers: boolean;
+    },
+    time: number
+  ) => {
+    jetpackGroup.visible = effects.jetpack;
+    if (effects.jetpack) {
+      const fScale = 0.8 + Math.sin(time * 38) * 0.35;
+      jetFlameLeft.scale.set(1, fScale, 1);
+      jetFlameRight.scale.set(1, 0.85 + Math.cos(time * 34) * 0.32, 1);
+      jetFlameMat.color.set(Math.floor(time * 24) % 2 === 0 ? '#38BDF8' : '#FDE047');
+    }
+
+    magnetRing.visible = effects.magnet;
+    if (effects.magnet) {
+      magnetRing.rotation.z = time * 5;
+      const ms = 0.94 + Math.sin(time * 12) * 0.08;
+      magnetRing.scale.set(ms, ms, ms);
+      magnetRing.position.y = 1.35 + Math.sin(time * 8) * 0.25;
+    }
+
+    shieldBubble.visible = effects.shield;
+    if (effects.shield) {
+      const ss = 0.98 + Math.sin(time * 7) * 0.04;
+      shieldBubble.scale.set(ss, ss, ss);
+      shieldMat.opacity = 0.2 + Math.sin(time * 10) * 0.07;
+    }
+
+    sneakerGlowLeft.visible = effects.sneakers;
+    sneakerGlowRight.visible = effects.sneakers;
+    if (effects.sneakers) {
+      const gs = 0.9 + Math.sin(time * 14) * 0.16;
+      sneakerGlowLeft.scale.set(gs, gs, gs);
+      sneakerGlowRight.scale.set(gs, gs, gs);
+    }
+  };
+
   const dispose = () => {
     [
       torsoGeo,
@@ -824,6 +979,12 @@ export function createPlayerRig(characterId: CharacterId): PlayerRig {
       headBorderGeo,
       faceDiskGeo,
       auraGeo,
+      jetTankGeo,
+      jetWingGeo,
+      jetFlameGeo,
+      magnetRingGeo,
+      shieldGeo,
+      sneakerGlowGeo,
       shadowGeo,
     ].forEach((g) => g.dispose());
     [
@@ -838,6 +999,12 @@ export function createPlayerRig(characterId: CharacterId): PlayerRig {
       faceBackMat,
       faceFrontMat,
       auraMat,
+      jetTankMat,
+      jetWingMat,
+      jetFlameMat,
+      magnetRingMat,
+      shieldMat,
+      sneakerGlowMat,
       shadowMat,
     ].forEach((m) => m.dispose());
     faceTexture.dispose();
@@ -853,6 +1020,13 @@ export function createPlayerRig(characterId: CharacterId): PlayerRig {
     cape,
     headGroup,
     auraMesh,
+    jetpackGroup,
+    jetFlameLeft,
+    jetFlameRight,
+    magnetRing,
+    shieldBubble,
+    sneakerGlowLeft,
+    sneakerGlowRight,
     shadowDisc,
     faceCanvas,
     faceTexture,
@@ -862,15 +1036,18 @@ export function createPlayerRig(characterId: CharacterId): PlayerRig {
     faceLoaded,
     updateFace,
     setTurbo,
+    setPowerEffects,
     dispose,
   };
 }
 
 export interface EntityFactory {
   createHighObstacle: (variant: number) => THREE.Group;
+  createBusObstacle: (variant: number, hasRamp: boolean) => THREE.Group;
   createLowObstacle: () => THREE.Group;
   createCoin: () => THREE.Group;
   createTurbo: () => THREE.Group;
+  createPowerUp: (type: PowerUpType) => THREE.Group;
 }
 
 export function createEntityFactory(
@@ -1032,7 +1209,78 @@ export function createEntityFactory(
     new THREE.MeshStandardMaterial({ color: '#FFF3B0', metalness: 0.9, roughness: 0.12 })
   );
 
-  // --- Turbo shared assets ---
+  // --- Ônibus 3D (com teto plano corrável e rampa opcional!) ---
+  const busBodyGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH, BUS_HEIGHT - 0.32, BUS_LENGTH));
+  const busRoofGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH + 0.04, 0.16, BUS_LENGTH + 0.04));
+  const busRoofLaneGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH * 0.56, 0.04, BUS_LENGTH - 0.6));
+  const busStripeGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH + 0.06, 0.32, BUS_LENGTH + 0.02));
+  const busWindowSideGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH + 0.05, 0.72, BUS_LENGTH - 1.3));
+  const busWindshieldGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH - 0.34, 0.85, 0.1));
+  const busSignGeo = trackG(pool, new THREE.BoxGeometry(1.42, 0.28, 0.09));
+  const busWheelGeo = trackG(pool, new THREE.CylinderGeometry(0.46, 0.46, 0.3, 12));
+  busWheelGeo.rotateZ(Math.PI / 2);
+  const busRimGeo = trackG(pool, new THREE.CylinderGeometry(0.24, 0.24, 0.32, 8));
+  busRimGeo.rotateZ(Math.PI / 2);
+  const busLightGeo = trackG(pool, new THREE.BoxGeometry(0.48, 0.22, 0.09));
+  const busRoofMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.55, metalness: 0.25 })
+  );
+  const busRoofLaneMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#FDE047',
+      emissive: '#F59E0B',
+      emissiveIntensity: 0.18,
+      roughness: 0.45,
+    })
+  );
+  const busStripeMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.4, metalness: 0.1 })
+  );
+  const busSignMat = trackM(pool, new THREE.MeshBasicMaterial({ color: '#FDE047' }));
+  const busHeadlightMat = trackM(pool, new THREE.MeshBasicMaterial({ color: '#FEF9C3' }));
+  const busColors = ['#FACC15', '#2563EB', '#EF4444', '#10B981', '#EC4899', '#F97316'];
+  const busBodyMats = busColors.map((c) =>
+    trackM(pool, new THREE.MeshStandardMaterial({ color: c, roughness: 0.34, metalness: 0.25 }))
+  );
+
+  // Rampa inclinada para subir no ônibus (+Z voltado ao jogador)
+  const rampHyp = Math.hypot(RAMP_LENGTH, BUS_HEIGHT);
+  const rampAngle = Math.atan2(BUS_HEIGHT, RAMP_LENGTH);
+  const rampDeckGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH, 0.24, rampHyp));
+  const rampSideGeo = trackG(pool, new THREE.BoxGeometry(0.18, 0.45, rampHyp));
+  const rampBaseGeo = trackG(pool, new THREE.BoxGeometry(BUS_WIDTH - 0.1, BUS_HEIGHT * 0.45, RAMP_LENGTH * 0.42));
+  const rampArrowGeo = trackG(pool, new THREE.ConeGeometry(0.38, 0.58, 4));
+  rampArrowGeo.rotateX(-Math.PI / 2);
+  const rampDeckMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      map: textures.hazard,
+      roughness: 0.48,
+      metalness: 0.15,
+    })
+  );
+  const rampSideMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#4ADE80',
+      emissive: '#16A34A',
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+    })
+  );
+  const rampBaseMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.7 })
+  );
+  const rampArrowMat = trackM(
+    pool,
+    new THREE.MeshBasicMaterial({ color: '#FDE047' })
+  );
+
+  // --- Turbo & Poderzinhos shared assets ---
   const turboCoreGeo = trackG(pool, new THREE.OctahedronGeometry(0.68, 0));
   const turboCoreMat = trackM(
     pool,
@@ -1054,6 +1302,73 @@ export function createEntityFactory(
     pool,
     new THREE.MeshBasicMaterial({ color: '#FF5E7E', transparent: true, opacity: 0.85 })
   );
+
+  // Materiais dos novos poderzinhos
+  const jetBodyMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#F97316',
+      emissive: '#EA580C',
+      emissiveIntensity: 0.45,
+      metalness: 0.5,
+      roughness: 0.2,
+    })
+  );
+  const jetWingMatP = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#38BDF8',
+      emissive: '#0284C7',
+      emissiveIntensity: 0.55,
+      metalness: 0.5,
+      roughness: 0.2,
+    })
+  );
+  const magnetMatRed = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#EF4444',
+      emissive: '#DC2626',
+      emissiveIntensity: 0.42,
+      roughness: 0.25,
+      metalness: 0.4,
+    })
+  );
+  const magnetMatSilver = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({ color: '#F8FAFC', metalness: 0.85, roughness: 0.18 })
+  );
+  const shieldCoreMat = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#38BDF8',
+      emissive: '#0EA5E9',
+      emissiveIntensity: 0.65,
+      transparent: true,
+      opacity: 0.82,
+      metalness: 0.4,
+      roughness: 0.12,
+    })
+  );
+  const sneakerMatGreen = trackM(
+    pool,
+    new THREE.MeshStandardMaterial({
+      color: '#22C55E',
+      emissive: '#16A34A',
+      emissiveIntensity: 0.5,
+      roughness: 0.28,
+      metalness: 0.25,
+    })
+  );
+  const puRingGeo = trackG(pool, new THREE.TorusGeometry(0.96, 0.075, 8, 24));
+  const puTankGeo = trackG(pool, new THREE.CylinderGeometry(0.19, 0.19, 0.82, 10));
+  const puWingGeo = trackG(pool, new THREE.BoxGeometry(1.4, 0.14, 0.4));
+  const puMagGeo = trackG(pool, new THREE.TorusGeometry(0.46, 0.16, 10, 18, Math.PI));
+  const puMagTipGeo = trackG(pool, new THREE.BoxGeometry(0.3, 0.28, 0.3));
+  const puShieldGeo = trackG(pool, new THREE.IcosahedronGeometry(0.58, 1));
+  const puShoeBaseGeo = trackG(pool, new THREE.BoxGeometry(0.48, 0.26, 0.92));
+  const puShoeTopGeo = trackG(pool, new THREE.BoxGeometry(0.46, 0.34, 0.5));
+  const puArrowUpGeo = trackG(pool, new THREE.ConeGeometry(0.28, 0.46, 4));
 
   const createHighObstacle = (variant: number): THREE.Group => {
     const g = new THREE.Group();
@@ -1194,6 +1509,105 @@ export function createEntityFactory(
     return g;
   };
 
+  const createBusObstacle = (variant: number, hasRamp: boolean): THREE.Group => {
+    const g = new THREE.Group();
+    const bMat = busBodyMats[variant % busBodyMats.length];
+
+    // Corpo principal do ônibus
+    const body = new THREE.Mesh(busBodyGeo, bMat);
+    body.position.y = (BUS_HEIGHT - 0.32) / 2 + 0.32;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    // Faixa branca lateral estilizada
+    const stripe = new THREE.Mesh(busStripeGeo, busStripeMat);
+    stripe.position.y = 1.05;
+    g.add(stripe);
+
+    // Janelas panorâmicas laterais
+    const sideWins = new THREE.Mesh(busWindowSideGeo, glassMat);
+    sideWins.position.y = 1.78;
+    g.add(sideWins);
+
+    // Para-brisa frontal (+Z voltado ao jogador) e traseiro (-Z)
+    [BUS_LENGTH / 2 + 0.01, -BUS_LENGTH / 2 - 0.01].forEach((wz, idx) => {
+      const ws = new THREE.Mesh(busWindshieldGeo, glassMat);
+      ws.position.set(0, 1.78, wz);
+      g.add(ws);
+
+      const sign = new THREE.Mesh(busSignGeo, busSignMat);
+      sign.position.set(0, 2.34, wz + (idx === 0 ? 0.02 : -0.02));
+      g.add(sign);
+
+      [-0.72, 0.72].forEach((lx) => {
+        const lamp = new THREE.Mesh(busLightGeo, idx === 0 ? busHeadlightMat : tailLightMat);
+        lamp.position.set(lx, 0.76, wz + (idx === 0 ? 0.02 : -0.02));
+        g.add(lamp);
+      });
+    });
+
+    // Teto plano claro com faixa dourada (deixa óbvio que dá pra correr por cima!)
+    const roof = new THREE.Mesh(busRoofGeo, busRoofMat);
+    roof.position.y = BUS_HEIGHT - 0.08;
+    roof.receiveShadow = true;
+    g.add(roof);
+
+    const roofLane = new THREE.Mesh(busRoofLaneGeo, busRoofLaneMat);
+    roofLane.position.y = BUS_HEIGHT + 0.01;
+    g.add(roofLane);
+
+    // 6 rodas (3 pares)
+    const wheelZs = [-BUS_LENGTH * 0.34, 0, BUS_LENGTH * 0.34];
+    for (const wz of wheelZs) {
+      [-BUS_WIDTH / 2 - 0.06, BUS_WIDTH / 2 + 0.06].forEach((wx) => {
+        const wheel = new THREE.Mesh(busWheelGeo, wheelMat);
+        wheel.position.set(wx, 0.46, wz);
+        g.add(wheel);
+        const rim = new THREE.Mesh(busRimGeo, rimMat);
+        rim.position.set(wx, 0.46, wz);
+        g.add(rim);
+      });
+    }
+
+    // Rampa acoplada na frente (+Z) para subir correndo!
+    if (hasRamp) {
+      const rampCenterZ = BUS_LENGTH / 2 + RAMP_LENGTH / 2;
+      const rampCenterY = BUS_HEIGHT / 2 - 0.08;
+
+      const deck = new THREE.Mesh(rampDeckGeo, rampDeckMat);
+      deck.position.set(0, rampCenterY, rampCenterZ);
+      deck.rotation.x = rampAngle;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      g.add(deck);
+
+      [-BUS_WIDTH / 2, BUS_WIDTH / 2].forEach((sx) => {
+        const rail = new THREE.Mesh(rampSideGeo, rampSideMat);
+        rail.position.set(sx, rampCenterY + 0.14, rampCenterZ);
+        rail.rotation.x = rampAngle;
+        g.add(rail);
+      });
+
+      const support = new THREE.Mesh(rampBaseGeo, rampBaseMat);
+      support.position.set(0, (BUS_HEIGHT * 0.45) / 2, BUS_LENGTH / 2 + RAMP_LENGTH * 0.22);
+      g.add(support);
+
+      // Setas luminosas indicando "SUBA AQUI!"
+      [0.28, 0.58, 0.86].forEach((t, ai) => {
+        const arrow = new THREE.Mesh(rampArrowGeo, rampArrowMat);
+        const az = BUS_LENGTH / 2 + RAMP_LENGTH * (1 - t);
+        const ay = BUS_HEIGHT * t + 0.34;
+        arrow.position.set(0, ay, az);
+        arrow.rotation.x = rampAngle - Math.PI / 2;
+        arrow.name = `rampArrow${ai}`;
+        g.add(arrow);
+      });
+    }
+
+    return g;
+  };
+
   const createTurbo = (): THREE.Group => {
     const g = new THREE.Group();
     const core = new THREE.Mesh(turboCoreGeo, turboCoreMat);
@@ -1209,5 +1623,64 @@ export function createEntityFactory(
     return g;
   };
 
-  return { createHighObstacle, createLowObstacle, createCoin, createTurbo };
+  const createPowerUp = (type: PowerUpType): THREE.Group => {
+    if (type === 'turbo') return createTurbo();
+
+    const g = new THREE.Group();
+    const ringMat =
+      type === 'jetpack'
+        ? turboR2Mat
+        : type === 'magnet'
+        ? magnetMatRed
+        : type === 'shield'
+        ? turboR1Mat
+        : sneakerMatGreen;
+    const ring = new THREE.Mesh(puRingGeo, ringMat);
+    ring.name = 'ring1';
+    g.add(ring);
+
+    const ring2 = new THREE.Mesh(turboR2Geo, type === 'jetpack' ? turboCoreMat : ringMat);
+    ring2.rotation.x = Math.PI / 2;
+    ring2.name = 'ring2';
+    g.add(ring2);
+
+    if (type === 'jetpack') {
+      const wing = new THREE.Mesh(puWingGeo, jetWingMatP);
+      wing.position.set(0, 0.16, 0);
+      g.add(wing);
+      [-0.24, 0.24].forEach((tx) => {
+        const tank = new THREE.Mesh(puTankGeo, jetBodyMat);
+        tank.position.set(tx, -0.02, 0);
+        g.add(tank);
+      });
+    } else if (type === 'magnet') {
+      const mag = new THREE.Mesh(puMagGeo, magnetMatRed);
+      mag.rotation.z = Math.PI;
+      mag.position.y = 0.08;
+      g.add(mag);
+      [-0.46, 0.46].forEach((mx) => {
+        const tip = new THREE.Mesh(puMagTipGeo, magnetMatSilver);
+        tip.position.set(mx, 0.2, 0);
+        g.add(tip);
+      });
+    } else if (type === 'shield') {
+      const sh = new THREE.Mesh(puShieldGeo, shieldCoreMat);
+      g.add(sh);
+    } else {
+      // Tênis Super Pulo
+      const shoe = new THREE.Mesh(puShoeBaseGeo, sneakerMatGreen);
+      shoe.position.set(0, -0.14, 0);
+      g.add(shoe);
+      const top = new THREE.Mesh(puShoeTopGeo, busStripeMat);
+      top.position.set(0, 0.1, -0.14);
+      g.add(top);
+      const arr = new THREE.Mesh(puArrowUpGeo, turboCoreMat);
+      arr.position.set(0, 0.56, 0);
+      g.add(arr);
+    }
+
+    return g;
+  };
+
+  return { createHighObstacle, createBusObstacle, createLowObstacle, createCoin, createTurbo, createPowerUp };
 }
