@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Expression, GameProps } from '../types/arcade';
 import { CHARACTERS, preloadCharacterImages } from '../utils/assets';
+import { getSafeDevicePixelRatio } from '../utils/device';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import {
   ITEM_CONFIGS,
@@ -102,6 +103,7 @@ interface GameHudState {
   coinPulse: number;
   scorePulse: number;
   dangerFlash: boolean;
+  level: number;
 }
 
 export default function CortaTudo({
@@ -116,7 +118,7 @@ export default function CortaTudo({
   bestScore,
 }: GameProps) {
   const isEasy = difficulty === 'easy';
-  const coinMultiplier = isEasy ? 1 : 2;
+  const coinMultiplier = isEasy ? 1 : 1.5;
   const charMeta = CHARACTERS[character];
   const theme = THEME_STYLES[charMeta.themeId] ?? THEME_STYLES.default;
 
@@ -154,6 +156,7 @@ export default function CortaTudo({
     coinPulse: 0,
     scorePulse: 0,
     dangerFlash: false,
+    level: 1,
   });
   const [isCompact, setIsCompact] = useState(false);
 
@@ -164,8 +167,11 @@ export default function CortaTudo({
     dpr: 1,
     time: 0,
     elapsedPlay: 0,
+    challengeLevel: 1,
     score: 0,
     coins: 0,
+    coinCredit: 0,
+    sliceCoinProgress: 0,
     timeLeft: EASY_DURATION,
     lives: CHALLENGE_LIVES,
     nextId: 1,
@@ -268,7 +274,7 @@ export default function CortaTudo({
       cachedRect = canvas.getBoundingClientRect();
       const w = Math.max(280, Math.floor(rect.width));
       const h = Math.max(260, Math.floor(rect.height));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = getSafeDevicePixelRatio();
       const targetW = Math.floor(w * dpr);
       const targetH = Math.floor(h * dpr);
       const bufferChanged = canvas.width !== targetW || canvas.height !== targetH;
@@ -289,10 +295,14 @@ export default function CortaTudo({
       }
     };
 
-    const getGravity = (h: number, elapsedPlay: number) => {
+    const getGravity = (h: number, elapsedPlay: number, challengeLevel = 1) => {
       // Scale gravity proportionally to viewport height so arcs feel crisp in portrait & landscape
       const heightFactor = Math.max(0.68, Math.min(1.22, h / 620));
-      const base = isEasy ? 600 : 790 + Math.min(180, elapsedPlay * 2.2);
+      if (isEasy) {
+        return 600 * heightFactor;
+      }
+      // Começa mais suave (próximo ao Fácil) e acelera progressivamente com tempo e nível
+      const base = 620 + Math.min(440, elapsedPlay * 5.2 + (challengeLevel - 1) * 32);
       return base * heightFactor;
     };
 
@@ -486,7 +496,7 @@ export default function CortaTudo({
       const y = h + radius + 20 + Math.random() * Math.min(44, h * 0.08);
 
       // Launch proportionally into the sweet middle zone of both portrait and landscape viewports
-      const gravity = getGravity(h, sim.elapsedPlay);
+      const gravity = getGravity(h, sim.elapsedPlay, sim.challengeLevel);
       const minPeakFrac = isLandscape ? (isEasy ? 0.28 : 0.24) : (isEasy ? 0.24 : 0.2);
       const maxPeakFrac = isLandscape ? (isEasy ? 0.48 : 0.44) : (isEasy ? 0.44 : 0.4);
       const peakY = h * (minPeakFrac + Math.random() * (maxPeakFrac - minPeakFrac));
@@ -494,9 +504,10 @@ export default function CortaTudo({
       const vy = -Math.sqrt(2 * gravity * riseDist);
 
       // Gentle arc scaled to viewport width so items stay easily sliceable on narrow phones
+      const lvlBoost = isEasy ? 0 : Math.min(6, sim.challengeLevel - 1);
       const centerBias = (w * 0.5 - x) * (0.42 + Math.random() * 0.4);
-      const randomVx = (Math.random() - 0.5) * Math.min(w * 0.28, isEasy ? 90 : 140);
-      const maxVx = w * (isEasy ? 0.28 : 0.34);
+      const randomVx = (Math.random() - 0.5) * Math.min(w * 0.28, isEasy ? 90 : 95 + lvlBoost * 10);
+      const maxVx = w * (isEasy ? 0.28 : Math.min(0.38, 0.28 + lvlBoost * 0.016));
       const vx = Math.max(-maxVx, Math.min(maxVx, centerBias + randomVx));
 
       const item: ActiveItem = {
@@ -508,7 +519,7 @@ export default function CortaTudo({
         vy,
         radius,
         angle: (Math.random() - 0.5) * 0.6,
-        vAngle: (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * (isEasy ? 1.8 : 2.8)),
+        vAngle: (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * (isEasy ? 1.8 : 1.7 + lvlBoost * 0.28)),
         sliced: false,
         missed: false,
         hasEnteredScreen: false,
@@ -527,25 +538,41 @@ export default function CortaTudo({
     };
 
     const spawnWave = () => {
-      const progress = Math.min(1, sim.elapsedPlay / 55);
-      const allowBomb = isEasy ? sim.elapsedPlay > 4.5 : sim.elapsedPlay > 1.8;
+      const lvl = isEasy ? 1 : sim.challengeLevel;
+      const lvlBoost = isEasy ? 0 : Math.min(6, lvl - 1);
+      const progress = Math.min(1, (sim.elapsedPlay + lvlBoost * 8) / 75);
+      // No Desafio também dá um respiro inicial antes das primeiras bombas (4.5s)
+      const allowBomb = sim.elapsedPlay > 4.5;
 
       let count = 1;
+      const roll = Math.random();
       if (isEasy) {
-        const roll = Math.random();
         if (roll < 0.32) count = 1;
         else if (roll < 0.8) count = 2;
         else count = 3;
+      } else if (lvl === 1) {
+        // Começo mais leve e gostoso: 1 ou 2 itens
+        count = roll < 0.48 ? 1 : 2;
+      } else if (lvl === 2) {
+        count = roll < 0.18 ? 1 : roll < 0.72 ? 2 : 3;
+      } else if (lvl === 3) {
+        count = roll < 0.35 ? 2 : roll < 0.82 ? 3 : 4;
       } else {
-        const roll = Math.random();
-        if (progress < 0.3) count = roll < 0.45 ? 2 : 3;
-        else count = roll < 0.25 ? 2 : roll < 0.72 ? 3 : 4;
+        count = roll < 0.2 ? 2 : roll < 0.58 ? 3 : roll < 0.88 ? 4 : 5;
       }
 
       const kinds: ItemKind[] = [];
       let bombCount = 0;
-      const bombChance = isEasy ? 0.12 : 0.18 + progress * 0.08;
-      const maxBombs = isEasy ? 1 : count >= 4 ? 2 : 1;
+      const bombChance = isEasy ? 0.12 : Math.min(0.28, 0.1 + progress * 0.18);
+      const maxBombs = isEasy
+        ? 1
+        : lvl <= 2
+          ? 1
+          : count >= 5 && lvl >= 5
+            ? 3
+            : count >= 4
+              ? 2
+              : 1;
 
       for (let i = 0; i < count; i++) {
         if (allowBomb && bombCount < maxBombs && Math.random() < bombChance) {
@@ -556,22 +583,26 @@ export default function CortaTudo({
         }
       }
 
-      // Guarantee at least one fun cuttable item per wave
-      const hasGoodItem = kinds.some((k) => k !== 'bomba');
-      if (!hasGoodItem) {
+      // Guarantee at least one fun cuttable item per wave (2+ when waves are huge)
+      const goodCount = kinds.filter((k) => k !== 'bomba').length;
+      if (goodCount === 0) {
         kinds[0] = pickWeightedGoodKind(theme.id);
+      } else if (!isEasy && count >= 4 && goodCount < 2) {
+        const bombIdx = kinds.indexOf('bomba');
+        if (bombIdx !== -1) kinds[bombIdx] = pickWeightedGoodKind(theme.id);
       }
 
       // Shuffle order slightly
       kinds.sort(() => Math.random() - 0.5);
       kinds.forEach((k, i) => spawnItem(k, i, kinds.length));
 
-      // Schedule next wave
+      // Schedule next wave (começa suave e acelera continuamente no Desafio)
       if (isEasy) {
         sim.spawnTimer = 1.45 + Math.random() * 0.55;
       } else {
-        const base = 1.25 - progress * 0.42;
-        sim.spawnTimer = base + Math.random() * 0.38;
+        const base = Math.max(0.62, 1.55 - progress * 0.82 - lvlBoost * 0.04);
+        const jitter = Math.max(0.22, 0.45 - progress * 0.18);
+        sim.spawnTimer = base + Math.random() * jitter;
       }
     };
 
@@ -674,31 +705,63 @@ export default function CortaTudo({
         isBonusRing || isStar
       );
 
-      // Score & coins calculation
+      // Score & coins calculation (1 moeda a cada 4 frutas; anel especial paga direto)
       const basePts = item.points;
-      const earnedCoins = item.coins * coinMultiplier;
       sim.score += basePts;
-      sim.coins += earnedCoins;
+      let earnedCoins = 0;
+      if (isBonusRing) {
+        sim.coinCredit += coinMultiplier;
+      } else {
+        sim.sliceCoinProgress += 1;
+        if (sim.sliceCoinProgress >= 4) {
+          sim.sliceCoinProgress -= 4;
+          sim.coinCredit += coinMultiplier;
+        }
+      }
+      const wholeItemCoins = Math.floor(sim.coinCredit);
+      if (wholeItemCoins > 0) {
+        sim.coinCredit -= wholeItemCoins;
+        sim.coins += wholeItemCoins;
+        earnedCoins = wholeItemCoins;
+      }
       sim.scorePulse = 1;
-      sim.coinPulse = 1;
+      if (earnedCoins > 0) {
+        sim.coinPulse = 1;
+      }
 
       if (isBonusRing) {
         playSoundRef.current('coin');
         addFloatingText(item.x, item.y - 18, `+${basePts} ANEL!`, '#fef08a', 28, '#92400e');
-        addFloatingText(item.x, item.y + 18, `+${earnedCoins} moedas`, '#fde047', 20, '#78350f');
+        if (earnedCoins > 0) {
+          addFloatingText(
+            item.x,
+            item.y + 18,
+            `+${earnedCoins} ${earnedCoins === 1 ? 'moeda' : 'moedas'}`,
+            '#fde047',
+            20,
+            '#78350f'
+          );
+        }
       } else {
         playSoundRef.current('slice');
         addFloatingText(item.x, item.y - 6, `+${basePts}`, '#ffffff', 26, '#0f172a');
       }
 
-      spawnFlyingCoins(item.x, item.y, earnedCoins);
+      if (earnedCoins > 0) {
+        spawnFlyingCoins(item.x, item.y, earnedCoins);
+      }
 
       // Combo celebration (3+!)
       if (sim.comboCount >= 3) {
         const comboBonus = sim.comboCount * 5;
-        const comboCoins = (sim.comboCount >= 5 ? 3 : 2) * coinMultiplier;
+        sim.coinCredit += (sim.comboCount >= 5 ? 2 : 1) * coinMultiplier;
+        const comboCoins = Math.floor(sim.coinCredit);
+        if (comboCoins > 0) {
+          sim.coinCredit -= comboCoins;
+          sim.coins += comboCoins;
+          sim.coinPulse = 1;
+        }
         sim.score += comboBonus;
-        sim.coins += comboCoins;
         sim.shakeTime = Math.max(sim.shakeTime, 0.2);
         sim.shakeMagnitude = Math.max(sim.shakeMagnitude, Math.min(10, 4 + sim.comboCount));
         sim.hitFlashAlpha = Math.max(sim.hitFlashAlpha, 0.14);
@@ -1099,6 +1162,30 @@ export default function CortaTudo({
             if (sim.timeLeft <= 0) {
               triggerEndGame('FIM DO TEMPO!', `Parabéns, ${playerName}! Você cortou tudo!`, true);
             }
+          } else {
+            // Sobe de nível progressivamente no Desafio (tempo + pontuação)
+            const lvlProgress = sim.elapsedPlay / 14 + sim.score / 220;
+            const nextLevel = 1 + Math.floor(lvlProgress);
+            if (nextLevel > sim.challengeLevel) {
+              sim.challengeLevel = nextLevel;
+              const msg =
+                nextLevel === 2
+                  ? 'NÍVEL 2! ⚡'
+                  : nextLevel === 3
+                    ? 'NÍVEL 3! 🔥'
+                    : `NÍVEL ${nextLevel}! 🚀`;
+              addFloatingText(sim.width * 0.5, sim.height * 0.28, msg, '#fde047', 34, '#9a3412');
+              spawnBurstParticles(
+                sim.width * 0.5,
+                sim.height * 0.28,
+                ['#fde047', '#fb923c', '#f472b6', '#ffffff'],
+                16,
+                1.05,
+                true
+              );
+              playSoundRef.current('turbo');
+              setHud((prev) => ({ ...prev, level: nextLevel }));
+            }
           }
 
           sim.spawnTimer -= dt;
@@ -1108,7 +1195,7 @@ export default function CortaTudo({
         }
 
         // Update active items with proportional gravity
-        const gravity = getGravity(sim.height, sim.elapsedPlay);
+        const gravity = getGravity(sim.height, sim.elapsedPlay, sim.challengeLevel);
         let bombVisibleNow = false;
 
         for (let i = sim.items.length - 1; i >= 0; i--) {
@@ -1474,9 +1561,14 @@ export default function CortaTudo({
               {hud.coins}
             </span>
             {!isEasy && (
-              <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-black text-white">
-                2x
-              </span>
+              <>
+                <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                  1.5x
+                </span>
+                <span className="rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                  NV {hud.level}
+                </span>
+              </>
             )}
           </div>
 
@@ -1573,7 +1665,7 @@ export default function CortaTudo({
             <p className="text-[11px] sm:text-sm font-bold text-emerald-50">
               {isEasy
                 ? 'Modo Fácil: 60s • Bombas só tiram 3s!'
-                : 'Modo Desafio: 3 corações • 2x moedas!'}
+                : 'Modo Desafio: 3 corações • 1.5x moedas!'}
             </p>
           </div>
         </div>

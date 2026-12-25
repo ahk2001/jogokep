@@ -19,6 +19,8 @@ import { GameOverModal } from './components/GameOverModal';
 import VooMaluco from './games/VooMaluco';
 import CorreCorre from './games/CorreCorre';
 import CortaTudo from './games/CortaTudo';
+import CacaPalavras from './games/CacaPalavras';
+import DesafioMatematico from './games/DesafioMatematico';
 
 const CorridaTurbo = lazy(() => import('./games/CorridaTurbo'));
 
@@ -204,7 +206,7 @@ export function App() {
 
   return (
     <div
-      className={`flex min-h-[100dvh] w-full flex-col ${
+      className={`min-viewport-full flex w-full flex-col ${
         activeGame ? 'game-shell' : 'overscroll-y-none'
       }`}
     >
@@ -257,7 +259,7 @@ export function App() {
         />
       ) : (
         <div
-          className="fixed inset-0 z-20 h-[100dvh] w-full select-none overflow-hidden bg-slate-900"
+          className="viewport-full fixed inset-0 z-20 w-full select-none overflow-hidden bg-slate-900"
           onContextMenu={(e) => e.preventDefault()}
         >
           {/* Controles flutuantes translúcidos sobre o jogo (zero barra sólida) */}
@@ -337,6 +339,10 @@ export function App() {
               </Suspense>
             ) : activeGame === 'corre-corre' ? (
               <CorreCorre key={`corre-${state.difficulty}-${gameSessionKey}`} {...commonGameProps} />
+            ) : activeGame === 'caca-palavras' ? (
+              <CacaPalavras key={`caca-${state.difficulty}-${gameSessionKey}`} {...commonGameProps} />
+            ) : activeGame === 'desafio-matematico' ? (
+              <DesafioMatematico key={`math-${state.difficulty}-${gameSessionKey}`} {...commonGameProps} />
             ) : (
               <CortaTudo key={`corta-${state.difficulty}-${gameSessionKey}`} {...commonGameProps} />
             )}
@@ -346,6 +352,7 @@ export function App() {
 
       <ShopModal
         open={shopOpen}
+        player={state.player}
         coins={state.coins}
         selectedCharacter={state.character}
         unlockedCharacters={state.unlockedCharacters}

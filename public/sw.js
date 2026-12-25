@@ -1,10 +1,13 @@
-const CACHE_VERSION = 'arcade-familia-v2';
+const CACHE_VERSION = 'arcade-familia-v6';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
+  '/assets/rostos/kennedy_feliz.webp',
+  '/assets/rostos/eloa_feliz.webp',
+  '/assets/rostos/pietro_feliz.webp',
 ];
 
 self.addEventListener('install', (event) => {
@@ -99,23 +102,26 @@ self.addEventListener('fetch', (event) => {
   // Stale-while-revalidate para assets estáticos, rostos e ícones
   if (isCacheableStaticAsset(url)) {
     event.respondWith(
-      caches.open(CACHE_VERSION).then(async (cache) => {
-        const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              cache.put(request, response.clone()).catch(() => undefined);
-            }
-            return response;
-          })
-          .catch(() => undefined);
+      caches
+        .open(CACHE_VERSION)
+        .then(async (cache) => {
+          const cached = await cache.match(request);
+          const networkPromise = fetch(request)
+            .then((response) => {
+              if (response && response.ok && response.type !== 'opaque') {
+                cache.put(request, response.clone()).catch(() => undefined);
+              }
+              return response;
+            })
+            .catch(() => undefined);
 
-        if (cached) {
-          return cached;
-        }
-        const networkResponse = await networkPromise;
-        return networkResponse || Response.error();
-      })
+          if (cached) {
+            return cached;
+          }
+          const networkResponse = await networkPromise;
+          return networkResponse || Response.error();
+        })
+        .catch(() => fetch(request))
     );
   }
 });

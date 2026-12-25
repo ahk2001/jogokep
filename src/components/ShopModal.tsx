@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { Check, Coins, Lock, ShoppingBag, Sparkles, Unlock, X } from 'lucide-react';
-import type { CharacterId } from '../types/arcade';
-import { CHARACTER_LIST } from '../utils/assets';
+import type { CharacterId, CharacterMeta, ChildId } from '../types/arcade';
+import {
+  getCharacterName,
+  getShopCharactersForPlayer,
+  isFamilyCharacter,
+} from '../utils/assets';
 import { getCharacterCost } from '../state/useArcadeStore';
 import { CharacterAvatar } from './CharacterAvatar';
 
 interface ShopModalProps {
   open: boolean;
+  player: ChildId;
   coins: number;
   selectedCharacter: CharacterId;
   unlockedCharacters: CharacterId[];
@@ -19,6 +24,7 @@ interface ShopModalProps {
 
 export function ShopModal({
   open,
+  player,
   coins,
   selectedCharacter,
   unlockedCharacters,
@@ -33,8 +39,24 @@ export function ShopModal({
 
   if (!open) return null;
 
-  const specialCharacters = CHARACTER_LIST.filter((c) => !c.isChild);
-  const allUnlocked = specialCharacters.every((c) => unlockedCharacters.includes(c.id));
+  const availableCharacters = getShopCharactersForPlayer(player);
+  const familyCharacters = availableCharacters.filter((c) => isFamilyCharacter(c.id));
+  const specialCharacters = availableCharacters.filter((c) => !isFamilyCharacter(c.id));
+  const allUnlocked = availableCharacters.every((c) => unlockedCharacters.includes(c.id));
+  const familySectionLabel =
+    player === 'pietro'
+      ? '❤️ Família do Pietro'
+      : player === 'eloa'
+        ? '❤️ Família da Eloa'
+        : '❤️ Família do Kennedy';
+  const familyExclusiveText =
+    player === 'pietro' ? 'Exclusivo para o Pietro' : 'Exclusivo para Kennedy e Eloa';
+  const familyBadgeGradient =
+    player === 'eloa'
+      ? 'from-pink-500 via-fuchsia-400 to-cyan-400'
+      : player === 'kennedy'
+        ? 'from-sky-500 via-blue-500 to-emerald-400'
+        : 'from-red-500 via-orange-400 to-blue-500';
 
   const showTempFeedback = (msg: string) => {
     setFeedback(msg);
@@ -61,6 +83,88 @@ export function ShopModal({
     if (ok) {
       showTempFeedback(`Yay! Você desbloqueou ${name}! ✨`);
     }
+  };
+
+  const renderCard = (char: CharacterMeta, isExclusiveFamily = false) => {
+    const cost = getCharacterCost(char.id);
+    const unlocked = unlockedCharacters.includes(char.id);
+    const isSelected = selectedCharacter === char.id;
+    const canAfford = coins >= cost;
+    const displayName = getCharacterName(char.id, player);
+
+    return (
+      <div
+        key={char.id}
+        className={`relative flex flex-col items-center rounded-3xl border-4 p-3 text-center transition-all ${
+          isSelected
+            ? 'border-amber-400 bg-gradient-to-b from-amber-100 to-white shadow-[0_6px_0_rgba(245,158,11,0.45)]'
+            : unlocked
+              ? 'border-white bg-white shadow-[0_6px_0_rgba(15,23,42,0.12)]'
+              : 'border-white bg-slate-100/90 shadow-[0_6px_0_rgba(15,23,42,0.1)]'
+        }`}
+      >
+        {isSelected ? (
+          <span className="absolute -top-3 rounded-full border-2 border-white bg-emerald-500 px-2.5 py-0.5 text-[11px] font-bold text-white shadow">
+            EQUIPADO
+          </span>
+        ) : isExclusiveFamily ? (
+          <span className="absolute -top-3 rounded-full border-2 border-white bg-gradient-to-r from-red-500 to-blue-500 px-2 py-0.5 text-[10px] font-bold text-white shadow">
+            EXCLUSIVO
+          </span>
+        ) : null}
+
+        <div
+          className="mb-2 flex h-24 w-24 items-center justify-center rounded-3xl border-[3px] border-white shadow-inner"
+          style={{
+            background: `linear-gradient(135deg, ${char.primaryColor}33, ${char.secondaryColor}44)`,
+          }}
+        >
+          <CharacterAvatar
+            characterId={char.id}
+            expression="feliz"
+            size={78}
+            showBody
+            alt={displayName}
+          />
+        </div>
+
+        <div className="font-display text-lg font-extrabold leading-tight text-slate-800">
+          {char.emoji} {displayName}
+        </div>
+        <div className="mt-0.5 mb-3 text-xs font-semibold text-slate-500">
+          Tema: {char.themeLabel}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => handleCardAction(char.id, displayName, cost, unlocked)}
+          className={`sticker-btn mt-auto flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl px-3 py-2 font-display text-sm font-bold ${
+            isSelected
+              ? 'bg-emerald-500 text-white'
+              : unlocked
+                ? 'bg-gradient-to-b from-sky-400 to-blue-500 text-white'
+                : canAfford
+                  ? 'bg-gradient-to-b from-amber-300 to-orange-400 text-slate-900'
+                  : 'bg-slate-300 text-slate-600'
+          }`}
+        >
+          {isSelected ? (
+            <>
+              <Check className="h-4 w-4 stroke-[3]" /> Usando
+            </>
+          ) : unlocked ? (
+            <>
+              <Sparkles className="h-4 w-4" /> Usar
+            </>
+          ) : (
+            <>
+              {canAfford ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              🪙 {cost}
+            </>
+          )}
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -115,83 +219,37 @@ export function ShopModal({
         ) : null}
 
         {/* Grid de Bonecos */}
-        <div className="scroll-touch grid flex-1 grid-cols-2 gap-3 overflow-y-auto p-4 sm:grid-cols-3 sm:gap-4 sm:p-5 md:grid-cols-4">
-          {specialCharacters.map((char) => {
-            const cost = getCharacterCost(char.id);
-            const unlocked = unlockedCharacters.includes(char.id);
-            const isSelected = selectedCharacter === char.id;
-            const canAfford = coins >= cost;
-
-            return (
-              <div
-                key={char.id}
-                className={`relative flex flex-col items-center rounded-3xl border-4 p-3 text-center transition-all ${
-                  isSelected
-                    ? 'border-amber-400 bg-gradient-to-b from-amber-100 to-white shadow-[0_6px_0_rgba(245,158,11,0.45)]'
-                    : unlocked
-                      ? 'border-white bg-white shadow-[0_6px_0_rgba(15,23,42,0.12)]'
-                      : 'border-white bg-slate-100/90 shadow-[0_6px_0_rgba(15,23,42,0.1)]'
-                }`}
-              >
-                {isSelected ? (
-                  <span className="absolute -top-3 rounded-full border-2 border-white bg-emerald-500 px-2.5 py-0.5 text-[11px] font-bold text-white shadow">
-                    EQUIPADO
-                  </span>
-                ) : null}
-
-                <div
-                  className="mb-2 flex h-24 w-24 items-center justify-center rounded-3xl border-[3px] border-white shadow-inner"
-                  style={{
-                    background: `linear-gradient(135deg, ${char.primaryColor}33, ${char.secondaryColor}44)`,
-                  }}
+        <div className="scroll-touch flex flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-5">
+          {familyCharacters.length > 0 ? (
+            <section className="flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border-2 border-white bg-gradient-to-r ${familyBadgeGradient} px-3 py-1 font-display text-xs font-extrabold uppercase tracking-wide text-white shadow sm:text-sm`}
                 >
-                  <CharacterAvatar
-                    characterId={char.id}
-                    expression="feliz"
-                    size={78}
-                    showBody
-                    alt={char.name}
-                  />
-                </div>
-
-                <div className="font-display text-lg font-extrabold leading-tight text-slate-800">
-                  {char.emoji} {char.name}
-                </div>
-                <div className="mt-0.5 mb-3 text-xs font-semibold text-slate-500">
-                  Tema: {char.themeLabel}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleCardAction(char.id, char.name, cost, unlocked)}
-                  className={`sticker-btn mt-auto flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl px-3 py-2 font-display text-sm font-bold ${
-                    isSelected
-                      ? 'bg-emerald-500 text-white'
-                      : unlocked
-                        ? 'bg-gradient-to-b from-sky-400 to-blue-500 text-white'
-                        : canAfford
-                          ? 'bg-gradient-to-b from-amber-300 to-orange-400 text-slate-900'
-                          : 'bg-slate-300 text-slate-600'
-                  }`}
-                >
-                  {isSelected ? (
-                    <>
-                      <Check className="h-4 w-4 stroke-[3]" /> Usando
-                    </>
-                  ) : unlocked ? (
-                    <>
-                      <Sparkles className="h-4 w-4" /> Usar
-                    </>
-                  ) : (
-                    <>
-                      {canAfford ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                      🪙 {cost}
-                    </>
-                  )}
-                </button>
+                  {familySectionLabel}
+                </span>
+                <span className="text-xs font-semibold text-slate-500">
+                  {familyExclusiveText}
+                </span>
               </div>
-            );
-          })}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4">
+                {familyCharacters.map((char) => renderCard(char, Boolean(char.exclusiveTo)))}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="flex flex-col gap-3">
+            {familyCharacters.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-1 font-display text-xs font-extrabold uppercase tracking-wide text-indigo-700 sm:text-sm">
+                  ✨ Bonecos Especiais
+                </span>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4">
+              {specialCharacters.map((char) => renderCard(char, false))}
+            </div>
+          </section>
         </div>
 
         {/* Rodapé discreto com botão secreto dos adultos */}

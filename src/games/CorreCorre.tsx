@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Expression, GameProps } from '../types/arcade';
 import { CHARACTERS, drawCharacterOnCanvas, preloadCharacterImages } from '../utils/assets';
+import { getSafeDevicePixelRatio } from '../utils/device';
 import { getCorreCorreTheme } from './correCorre/themes';
 import {
   drawAmbientMotes,
@@ -50,6 +51,7 @@ interface HudSnapshot {
   turboRatio: number;
   expression: Expression;
   speedMult: number;
+  level: number;
 }
 
 const GRAVITY = 1750;
@@ -85,7 +87,7 @@ export default function CorreCorre(props: GameProps) {
   } = props;
 
   const isEasy = difficulty === 'easy';
-  const coinMultiplier = isEasy ? 1 : 2;
+  const coinMultiplier = isEasy ? 1 : 1.5;
   const maxLives = isEasy ? 3 : 2;
   const startRings = 0;
 
@@ -113,6 +115,7 @@ export default function CorreCorre(props: GameProps) {
     turboRatio: 0,
     expression: 'feliz',
     speedMult: isEasy ? 0.7 : 1.0,
+    level: 1,
   });
 
   // Estado mutável de alta performance (60fps sem re-renders React por frame)
@@ -123,13 +126,17 @@ export default function CorreCorre(props: GameProps) {
     groundY: 360,
     phase: 'ready' as GamePhase,
     time: 0,
+    playTime: 0,
     scrollDist: 0,
     score: 0,
     coinsEarned: 0,
+    coinCredit: 0,
+    ringCoinProgress: 0,
     ringsHeld: startRings,
     lives: maxLives,
     speed: BASE_WORLD_SPEED * (isEasy ? 0.7 : 1.0),
     speedMult: isEasy ? 0.7 : 1.0,
+    challengeLevel: 1,
     shakeTimer: 0,
     shakeStrength: 0,
     nextEnemyId: 1,
@@ -263,6 +270,7 @@ export default function CorreCorre(props: GameProps) {
         turboRatio: Math.max(0, Math.min(1, g.player.turboTimer / TURBO_DURATION)),
         expression: g.player.expression,
         speedMult: g.speedMult,
+        level: g.challengeLevel,
       });
     },
     [maxLives]
@@ -272,14 +280,16 @@ export default function CorreCorre(props: GameProps) {
     (startX: number, forceSafe = false) => {
       const g = gameRef.current;
       const gy = g.groundY;
+      const lvlBoost = isEasy ? 0 : Math.min(6, g.challengeLevel - 1);
+      const enemySpeedMult = 1 + lvlBoost * 0.14;
 
       let gapWidth = 0;
       if (!forceSafe && g.chunksSinceGap >= (isEasy ? 2 : 1)) {
-        const gapChance = isEasy ? 0.36 : 0.56;
+        const gapChance = isEasy ? 0.36 : Math.min(0.78, 0.56 + lvlBoost * 0.045);
         if (Math.random() < gapChance) {
           gapWidth = isEasy
             ? 88 + Math.random() * 44
-            : 108 + Math.random() * 68;
+            : 108 + lvlBoost * 6 + Math.random() * (68 + lvlBoost * 5);
           g.chunksSinceGap = 0;
         }
       }
@@ -316,7 +326,7 @@ export default function CorreCorre(props: GameProps) {
         ? Math.max(g.width + 240, 920)
         : isEasy
           ? 480 + Math.random() * 340
-          : 400 + Math.random() * 300;
+          : Math.max(310, 400 - lvlBoost * 15) + Math.random() * Math.max(220, 300 - lvlBoost * 12);
 
       g.segments.push({
         x: startX,
@@ -392,7 +402,7 @@ export default function CorreCorre(props: GameProps) {
               patrolRange: 45,
               width: 40,
               height: 36,
-              speed: 55 + Math.random() * 30,
+              speed: (55 + Math.random() * 30) * enemySpeedMult,
               dir: Math.random() < 0.5 ? 1 : -1,
               kind: Math.random() < 0.5 ? 'crab' : 'slime',
               phase: Math.random() * 6,
@@ -421,7 +431,11 @@ export default function CorreCorre(props: GameProps) {
             });
           }
           // Espinhos no chão embaixo
-          const spikeCount = isEasy ? 2 : 3;
+          const spikeCount = isEasy
+            ? 2
+            : lvlBoost >= 2 && Math.random() < Math.min(0.55, 0.25 + (lvlBoost - 2) * 0.1)
+              ? 4
+              : 3;
           const spikeW = spikeCount * 22;
           g.spikes.push({
             x: platX + platW * 0.5 - spikeW * 0.5,
@@ -433,7 +447,7 @@ export default function CorreCorre(props: GameProps) {
         } else if (roll < 0.8) {
           // Inimigo patrulhando + anéis por cima
           const ex = safeLeft + usableW * 0.5;
-          const isBee = !isEasy && Math.random() < 0.42;
+          const isBee = !isEasy && Math.random() < Math.min(0.68, 0.42 + lvlBoost * 0.05);
           g.enemies.push({
             id: g.nextEnemyId++,
             x: ex,
@@ -443,7 +457,7 @@ export default function CorreCorre(props: GameProps) {
             patrolRange: Math.min(72, usableW * 0.3),
             width: 40,
             height: 34,
-            speed: isEasy ? 45 : 78 + Math.random() * 35,
+            speed: isEasy ? 45 : (78 + Math.random() * 35) * enemySpeedMult,
             dir: -1,
             kind: isBee
               ? 'bee'
@@ -463,7 +477,13 @@ export default function CorreCorre(props: GameProps) {
           }
         } else {
           // Espinhos + fila de anéis altos + chance de inimigo extra no Challenge
-          const spikeCount = isEasy ? 2 : Math.random() < 0.5 ? 2 : 3;
+          const spikeCount = isEasy
+            ? 2
+            : lvlBoost >= 3 && Math.random() < 0.45
+              ? 4
+              : Math.random() < 0.5
+                ? 2
+                : 3;
           const spikeW = spikeCount * 22;
           const sx = safeLeft + usableW * 0.35;
           g.spikes.push({
@@ -493,9 +513,9 @@ export default function CorreCorre(props: GameProps) {
               patrolRange: 40,
               width: 40,
               height: 36,
-              speed: 75,
+              speed: 75 * enemySpeedMult,
               dir: -1,
-              kind: 'bug',
+              kind: lvlBoost >= 2 && Math.random() < 0.45 ? 'crab' : 'bug',
               phase: Math.random() * 6,
               alive: true,
             });
@@ -582,13 +602,17 @@ export default function CorreCorre(props: GameProps) {
 
       g.phase = startImmediately ? 'playing' : 'ready';
       g.time = 0;
+      g.playTime = 0;
       g.scrollDist = 0;
       g.score = 0;
       g.coinsEarned = 0;
+      g.coinCredit = 0;
+      g.ringCoinProgress = 0;
       g.ringsHeld = startRings;
       g.lives = maxLives;
       g.speedMult = isEasy ? 0.7 : 1.0;
       g.speed = BASE_WORLD_SPEED * g.speedMult;
+      g.challengeLevel = 1;
       g.shakeTimer = 0;
       g.shakeStrength = 0;
       g.gameOverReason = '';
@@ -807,12 +831,16 @@ export default function CorreCorre(props: GameProps) {
       const rect = container.getBoundingClientRect();
       const cssWidth = Math.max(300, Math.floor(rect.width));
       const cssHeight = Math.max(240, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = getSafeDevicePixelRatio();
+      const targetW = Math.floor(cssWidth * dpr);
+      const targetH = Math.floor(cssHeight * dpr);
 
-      canvas.width = Math.floor(cssWidth * dpr);
-      canvas.height = Math.floor(cssHeight * dpr);
-      canvas.style.width = `${cssWidth}px`;
-      canvas.style.height = `${cssHeight}px`;
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+        canvas.style.width = `${cssWidth}px`;
+        canvas.style.height = `${cssHeight}px`;
+      }
 
       // Em celular retrato estreito ou paisagem baixa, reduz levemente a escala lógica
       // para garantir boa visibilidade de abismos/espinhos à frente e espaço confortável para o pulo.
@@ -893,10 +921,10 @@ export default function CorreCorre(props: GameProps) {
         e.preventDefault();
       }
     };
-    canvas.addEventListener('touchstart', blockTouch, { passive: false });
+    // Mantém touchstart livre para o iOS Safari disparar pointerdown imediatamente;
+    // bloqueia bounce/scroll/zoom apenas no touchmove.
     canvas.addEventListener('touchmove', blockTouch, { passive: false });
     return () => {
-      canvas.removeEventListener('touchstart', blockTouch);
       canvas.removeEventListener('touchmove', blockTouch);
     };
   }, []);
@@ -1006,11 +1034,27 @@ export default function CorreCorre(props: GameProps) {
       }
 
       if (g.phase === 'playing') {
-        // Velocidade progressiva (mais suave no Fácil, mais rápida no Desafio)
+        g.playTime += dt;
+        // Velocidade progressiva (suave/fixa no Fácil; acelera continuamente no Desafio)
         if (isEasy) {
           g.speedMult = 0.7;
         } else {
-          g.speedMult = Math.min(1.35, 1.0 + g.score / 5200);
+          g.speedMult = Math.min(1.92, 1.0 + g.score / 3800 + g.playTime * 0.0045);
+          const progress = g.score / 280 + g.playTime / 15;
+          const nextLevel = 1 + Math.floor(progress);
+          if (nextLevel > g.challengeLevel) {
+            g.challengeLevel = nextLevel;
+            const msg =
+              nextLevel === 2
+                ? 'NÍVEL 2! ⚡'
+                : nextLevel === 3
+                  ? 'NÍVEL 3! 🔥'
+                  : `NÍVEL ${nextLevel}! 🚀`;
+            spawnText(g.width * 0.5, gy * 0.42, msg, '#fde047', '#9a3412', 1.38);
+            spawnParticles(p.x, p.y, 12, ['#fde047', '#fb923c', '#ffffff'], 'star', 100, 260, 220);
+            playSoundRef.current('turbo');
+            syncHud(true);
+          }
         }
         const turboBoost = p.turboTimer > 0 ? 1.32 : 1.0;
         g.speed = BASE_WORLD_SPEED * g.speedMult * turboBoost;
@@ -1288,8 +1332,19 @@ export default function CorreCorre(props: GameProps) {
           if (dist < p.radius + r.radius + 6) {
             r.collected = true;
             g.ringsHeld += 1;
+            let gainedFromRing = 0;
             if (!r.scattered) {
-              g.coinsEarned += coinMultiplier;
+              g.ringCoinProgress += 1;
+              if (g.ringCoinProgress >= 3) {
+                g.ringCoinProgress -= 3;
+                g.coinCredit += coinMultiplier;
+                const whole = Math.floor(g.coinCredit);
+                if (whole > 0) {
+                  g.coinCredit -= whole;
+                  g.coinsEarned += whole;
+                  gainedFromRing = whole;
+                }
+              }
               g.score += 15;
             } else {
               g.score += 5;
@@ -1299,8 +1354,8 @@ export default function CorreCorre(props: GameProps) {
             }
             playSoundRef.current('coin');
             spawnParticles(r.x, r.y, 6, [theme.ringColor, '#ffffff'], 'star', 60, 170, 180);
-            if (!r.scattered && coinMultiplier > 1) {
-              spawnText(r.x, r.y - 16, `+${coinMultiplier}`, '#fde047', '#92400e', 0.78);
+            if (gainedFromRing > 0) {
+              spawnText(r.x, r.y - 16, `+${gainedFromRing} 🪙`, '#fde047', '#92400e', 0.82);
             }
             syncHud();
           }
@@ -1314,7 +1369,12 @@ export default function CorreCorre(props: GameProps) {
             t.collected = true;
             p.turboTimer = TURBO_DURATION;
             g.score += 60;
-            g.coinsEarned += 2 * coinMultiplier;
+            g.coinCredit += 2 * coinMultiplier;
+            const turboCoins = Math.floor(g.coinCredit);
+            if (turboCoins > 0) {
+              g.coinCredit -= turboCoins;
+              g.coinsEarned += turboCoins;
+            }
             setExpression('feliz', 1.2);
             playSoundRef.current('turbo');
             spawnParticles(t.x, t.y, 16, ['#fde047', '#38bdf8', '#f472b6', '#ffffff'], 'star', 120, 340, 140);
@@ -1337,7 +1397,12 @@ export default function CorreCorre(props: GameProps) {
               spawnText(h.x, h.y - 26, '+1 VIDA! ❤️', '#fda4af', '#881337', 1.2);
             } else {
               g.score += 100;
-              g.coinsEarned += 5 * coinMultiplier;
+              g.coinCredit += 3 * coinMultiplier;
+              const heartCoins = Math.floor(g.coinCredit);
+              if (heartCoins > 0) {
+                g.coinCredit -= heartCoins;
+                g.coinsEarned += heartCoins;
+              }
               spawnParticles(h.x, h.y, 18, ['#fde047', '#fb7185', '#ffffff'], 'star', 110, 300, 160);
               spawnText(h.x, h.y - 26, '+100 PTS! ❤️', '#fde047', '#881337', 1.2);
             }
@@ -1368,7 +1433,12 @@ export default function CorreCorre(props: GameProps) {
             if (isStomp) {
               e.alive = false;
               g.score += 50;
-              g.coinsEarned += 2 * coinMultiplier;
+              g.coinCredit += coinMultiplier;
+              const stompCoins = Math.floor(g.coinCredit);
+              if (stompCoins > 0) {
+                g.coinCredit -= stompCoins;
+                g.coinsEarned += stompCoins;
+              }
               p.vy = -520;
               p.jumpsLeft = 2;
               p.isSpinning = true;
@@ -1429,7 +1499,7 @@ export default function CorreCorre(props: GameProps) {
       }
 
       // ==================== RENDERIZAÇÃO ====================
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = getSafeDevicePixelRatio();
       const renderScale = dpr * g.viewScale;
       ctx.save();
       ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
@@ -1614,8 +1684,13 @@ export default function CorreCorre(props: GameProps) {
                 isEasy ? 'bg-emerald-500 text-white' : 'bg-orange-500 text-white'
               }`}
             >
-              {isEasy ? '⭐ Fácil' : '🔥 Desafio 2x'}
+              {isEasy ? '⭐ Fácil' : '🔥 Desafio 1.5x'}
             </span>
+            {!isEasy && (
+              <span className="inline-flex items-center rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-2 py-0.5 text-[10px] sm:text-[11px] font-black text-white border-2 border-white shadow">
+                NV {hud.level}
+              </span>
+            )}
             {hud.turboRatio > 0 && (
               <div className="flex items-center gap-1.5 rounded-full bg-sky-600 border-2 border-white px-2 py-0.5 shadow">
                 <span className="text-[10px] sm:text-[11px] font-black text-yellow-300">⚡ TURBO</span>

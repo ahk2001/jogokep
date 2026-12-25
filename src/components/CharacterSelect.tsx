@@ -1,6 +1,11 @@
 import { Lock, ShoppingBag, Sparkles } from 'lucide-react';
 import type { CharacterId, ChildId } from '../types/arcade';
-import { CHARACTER_LIST, CHILD_IDS } from '../utils/assets';
+import {
+  CHARACTER_LIST,
+  CHILD_IDS,
+  getCharacterName,
+  isCharacterAvailableForPlayer,
+} from '../utils/assets';
 import { CharacterAvatar } from './CharacterAvatar';
 
 interface CharacterSelectProps {
@@ -20,7 +25,9 @@ export function CharacterSelect({
   onOpenShop,
   onButtonClick,
 }: CharacterSelectProps) {
-  const orderedList = [...CHARACTER_LIST].sort((a, b) => {
+  const orderedList = CHARACTER_LIST.filter((meta) =>
+    isCharacterAvailableForPlayer(meta.id, selectedPlayer)
+  ).sort((a, b) => {
     const aChild = CHILD_IDS.includes(a.id as ChildId);
     const bChild = CHILD_IDS.includes(b.id as ChildId);
     if (aChild && !bChild) return -1;
@@ -63,6 +70,7 @@ export function CharacterSelect({
           const unlocked = unlockedCharacters.includes(meta.id);
           const isSelected = selectedCharacter === meta.id;
           const isCurrentChild = meta.id === selectedPlayer;
+          const displayName = getCharacterName(meta.id, selectedPlayer);
 
           return (
             <button
@@ -99,7 +107,7 @@ export function CharacterSelect({
                   characterId={meta.id}
                   expression={isSelected ? 'feliz' : 'feliz'}
                   size={56}
-                  alt={meta.name}
+                  alt={displayName}
                 />
                 {!unlocked ? (
                   <div className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/45">
@@ -109,7 +117,7 @@ export function CharacterSelect({
               </div>
 
               <span className="font-display mt-1.5 w-full truncate text-center text-xs font-bold text-slate-800 sm:text-sm">
-                {meta.name}
+                {displayName}
               </span>
 
               {!unlocked ? (

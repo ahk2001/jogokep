@@ -3,20 +3,44 @@ import type {
   CharacterMeta,
   ChildId,
   Expression,
+  FamilyCharacterId,
   SpecialCharacterId,
 } from '../types/arcade';
 
 export const CHILD_IDS: ChildId[] = ['kennedy', 'eloa', 'pietro'];
 
+export const PIETRO_FAMILY_IDS: FamilyCharacterId[] = [
+  'vo',
+  'pai',
+  'vo_f',
+  'tio_di',
+  'mae',
+  'dinda',
+];
+
+export const KE_FAMILY_IDS: FamilyCharacterId[] = [
+  'ke_mae',
+  'ke_dinda',
+  'ke_tia_magda',
+  'ke_vo',
+  'ke_vo_m',
+  'ke_pai',
+];
+
+export const ALL_FAMILY_IDS: FamilyCharacterId[] = [
+  ...PIETRO_FAMILY_IDS,
+  ...KE_FAMILY_IDS,
+];
+
 export const SPECIAL_IDS: SpecialCharacterId[] = [
-  'steve',
-  'cr7',
+  'unicornio',
+  'barbie',
+  'elsa',
   'sonic',
   'spiderman',
-  'barbie',
   'stitch',
-  'elsa',
-  'unicornio',
+  'steve',
+  'cr7',
 ];
 
 export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
@@ -56,11 +80,171 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     themeLabel: 'Super Herói',
     themeId: 'cidade',
   },
+  vo: {
+    id: 'vo',
+    name: 'Vô',
+    isChild: false,
+    exclusiveTo: 'pietro',
+    cost: 90,
+    primaryColor: '#64748B',
+    secondaryColor: '#0EA5E9',
+    accentColor: '#FACC15',
+    emoji: '👴',
+    themeLabel: 'Vô Turbo',
+    themeId: 'default',
+  },
+  pai: {
+    id: 'pai',
+    name: 'Pai',
+    isChild: false,
+    exclusiveTo: 'pietro',
+    cost: 140,
+    primaryColor: '#1D4ED8',
+    secondaryColor: '#EF4444',
+    accentColor: '#FACC15',
+    emoji: '👨',
+    themeLabel: 'Pai Herói',
+    themeId: 'cidade',
+  },
+  vo_f: {
+    id: 'vo_f',
+    name: 'Vó',
+    isChild: false,
+    exclusiveTo: 'pietro',
+    cost: 80,
+    primaryColor: '#EC4899',
+    secondaryColor: '#A855F7',
+    accentColor: '#FDE047',
+    emoji: '👵',
+    themeLabel: 'Doce Vó',
+    themeId: 'rosa',
+  },
+  tio_di: {
+    id: 'tio_di',
+    name: 'Tio Di',
+    isChild: false,
+    exclusiveTo: 'pietro',
+    cost: 110,
+    primaryColor: '#16A34A',
+    secondaryColor: '#FACC15',
+    accentColor: '#FFFFFF',
+    emoji: '🧔',
+    themeLabel: 'Tio Craque',
+    themeId: 'campo',
+  },
+  mae: {
+    id: 'mae',
+    name: 'Mãe',
+    isChild: false,
+    exclusiveTo: 'pietro',
+    cost: 130,
+    primaryColor: '#9333EA',
+    secondaryColor: '#F472B6',
+    accentColor: '#FDE047',
+    emoji: '👩',
+    themeLabel: 'Super Mãe',
+    themeId: 'magico',
+  },
+  dinda: {
+    id: 'dinda',
+    name: 'Dinda',
+    nameByPlayer: {
+      kennedy: 'Tia Duda',
+      eloa: 'Tia Duda',
+      pietro: 'Dinda',
+    },
+    isChild: false,
+    cost: 100,
+    primaryColor: '#0284C7',
+    secondaryColor: '#F59E0B',
+    accentColor: '#FDE047',
+    emoji: '🌟',
+    themeLabel: 'Sol da Praia',
+    themeId: 'praia',
+  },
+  ke_mae: {
+    id: 'ke_mae',
+    name: 'Mãe',
+    isChild: false,
+    exclusiveTo: ['kennedy', 'eloa'],
+    cost: 130,
+    primaryColor: '#EC4899',
+    secondaryColor: '#A855F7',
+    accentColor: '#FDE047',
+    emoji: '👩',
+    themeLabel: 'Super Mãe',
+    themeId: 'magico',
+  },
+  ke_dinda: {
+    id: 'ke_dinda',
+    name: 'Dinda',
+    isChild: false,
+    exclusiveTo: ['kennedy', 'eloa'],
+    cost: 110,
+    primaryColor: '#0EA5E9',
+    secondaryColor: '#6366F1',
+    accentColor: '#FACC15',
+    emoji: '💜',
+    themeLabel: 'Dinda Estrela',
+    themeId: 'velocidade',
+  },
+  ke_tia_magda: {
+    id: 'ke_tia_magda',
+    name: 'Tia Magda',
+    isChild: false,
+    exclusiveTo: ['kennedy', 'eloa'],
+    cost: 95,
+    primaryColor: '#F43F5E',
+    secondaryColor: '#FB923C',
+    accentColor: '#FDE047',
+    emoji: '🌸',
+    themeLabel: 'Doce Alegria',
+    themeId: 'rosa',
+  },
+  ke_vo: {
+    id: 'ke_vo',
+    name: 'Vó',
+    isChild: false,
+    exclusiveTo: ['kennedy', 'eloa'],
+    cost: 80,
+    primaryColor: '#A855F7',
+    secondaryColor: '#EC4899',
+    accentColor: '#FFFFFF',
+    emoji: '👵',
+    themeLabel: 'Vó Querida',
+    themeId: 'gelo',
+  },
+  ke_vo_m: {
+    id: 'ke_vo_m',
+    name: 'Vô',
+    isChild: false,
+    exclusiveTo: ['kennedy', 'eloa'],
+    cost: 90,
+    primaryColor: '#3B82F6',
+    secondaryColor: '#64748B',
+    accentColor: '#FACC15',
+    emoji: '👴',
+    themeLabel: 'Vô Amigo',
+    themeId: 'default',
+  },
+  ke_pai: {
+    id: 'ke_pai',
+    name: 'Pai',
+    isChild: false,
+    exclusiveTo: ['kennedy', 'eloa'],
+    cost: 140,
+    primaryColor: '#16A34A',
+    secondaryColor: '#0EA5E9',
+    accentColor: '#FACC15',
+    emoji: '👨',
+    themeLabel: 'Pai Turbo',
+    themeId: 'campo',
+  },
   steve: {
     id: 'steve',
     name: 'Steve',
     isChild: false,
-    cost: 40,
+    cost: 480,
     primaryColor: '#16A34A',
     secondaryColor: '#06B6D4',
     accentColor: '#78350F',
@@ -72,7 +256,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'cr7',
     name: 'CR7',
     isChild: false,
-    cost: 60,
+    cost: 560,
     primaryColor: '#F59E0B',
     secondaryColor: '#16A34A',
     accentColor: '#FFFFFF',
@@ -84,7 +268,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'sonic',
     name: 'Sonic',
     isChild: false,
-    cost: 60,
+    cost: 260,
     primaryColor: '#2563EB',
     secondaryColor: '#EF4444',
     accentColor: '#FACC15',
@@ -96,7 +280,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'spiderman',
     name: 'Homem-Aranha',
     isChild: false,
-    cost: 80,
+    cost: 320,
     primaryColor: '#DC2626',
     secondaryColor: '#1D4ED8',
     accentColor: '#FFFFFF',
@@ -108,7 +292,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'barbie',
     name: 'Barbie',
     isChild: false,
-    cost: 60,
+    cost: 150,
     primaryColor: '#EC4899',
     secondaryColor: '#F472B6',
     accentColor: '#FDE047',
@@ -120,7 +304,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'stitch',
     name: 'Stitch',
     isChild: false,
-    cost: 50,
+    cost: 420,
     primaryColor: '#0284C7',
     secondaryColor: '#38BDF8',
     accentColor: '#F472B6',
@@ -132,7 +316,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'elsa',
     name: 'Elsa',
     isChild: false,
-    cost: 70,
+    cost: 190,
     primaryColor: '#38BDF8',
     secondaryColor: '#E0F2FE',
     accentColor: '#A5B4FC',
@@ -144,7 +328,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     id: 'unicornio',
     name: 'Unicórnio',
     isChild: false,
-    cost: 50,
+    cost: 120,
     primaryColor: '#A855F7',
     secondaryColor: '#F472B6',
     accentColor: '#FDE047',
@@ -156,6 +340,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
 
 export const CHARACTER_LIST: CharacterMeta[] = [
   ...CHILD_IDS.map((id) => CHARACTERS[id]),
+  ...ALL_FAMILY_IDS.map((id) => CHARACTERS[id]),
   ...SPECIAL_IDS.map((id) => CHARACTERS[id]),
 ];
 
@@ -163,81 +348,211 @@ export function isChildCharacter(id: CharacterId): id is ChildId {
   return CHILD_IDS.includes(id as ChildId);
 }
 
-export function getFaceUrl(id: CharacterId, expression: Expression = 'feliz'): string | null {
-  if (isChildCharacter(id)) {
-    return `/assets/rostos/${id}_${expression}.webp`;
-  }
-  return `/assets/personagens/${id}.png`;
+export function isFamilyCharacter(id: CharacterId): id is FamilyCharacterId {
+  return ALL_FAMILY_IDS.includes(id as FamilyCharacterId);
 }
 
-// Cache de imagens em memória
+export function hasFacePhoto(id: CharacterId): id is ChildId | FamilyCharacterId {
+  return isChildCharacter(id) || isFamilyCharacter(id);
+}
+
+export function isCharacterAvailableForPlayer(id: CharacterId, player: ChildId): boolean {
+  const meta = CHARACTERS[id];
+  if (!meta) return false;
+  if (!meta.exclusiveTo) return true;
+  return Array.isArray(meta.exclusiveTo)
+    ? meta.exclusiveTo.includes(player)
+    : meta.exclusiveTo === player;
+}
+
+export function getFamilyCharactersForPlayer(player: ChildId): CharacterMeta[] {
+  const ids =
+    player === 'pietro' ? PIETRO_FAMILY_IDS : [...KE_FAMILY_IDS, 'dinda' as FamilyCharacterId];
+  return ids.map((id) => CHARACTERS[id]);
+}
+
+export function getCharacterName(id: CharacterId, player?: ChildId): string {
+  const meta = CHARACTERS[id];
+  if (!meta) return id;
+  if (player && meta.nameByPlayer?.[player]) {
+    return meta.nameByPlayer[player]!;
+  }
+  return meta.name;
+}
+
+export function getShopCharactersForPlayer(player: ChildId): CharacterMeta[] {
+  return CHARACTER_LIST.filter(
+    (meta) => !meta.isChild && isCharacterAvailableForPlayer(meta.id, player)
+  );
+}
+
+export function getFaceUrl(id: CharacterId, expression: Expression = 'feliz'): string | null {
+  if (hasFacePhoto(id)) {
+    return `/assets/rostos/${id}_${expression}.webp`;
+  }
+  // Personagens especiais usam ilustrações SVG/Canvas embutidas (evita 404 desnecessários)
+  return null;
+}
+
+// Cache de imagens em memória com notificação reativa e retry suave
 type ImageState = {
   img: HTMLImageElement;
   status: 'loading' | 'loaded' | 'failed';
+  failedAt?: number;
 };
 
 const imageCache = new Map<string, ImageState>();
+const imageListeners = new Map<string, Set<() => void>>();
 const EXPRESSIONS: Expression[] = ['feliz', 'susto', 'derrota'];
+const RETRY_COOLDOWN_MS = 4000;
+let idlePreloadScheduled = false;
 
 function getCacheKey(id: CharacterId, expression: Expression): string {
-  return isChildCharacter(id) ? `${id}_${expression}` : id;
+  return hasFacePhoto(id) ? `${id}_${expression}` : id;
+}
+
+function notifyImageListeners(key: string): void {
+  const listeners = imageListeners.get(key);
+  if (!listeners) return;
+  listeners.forEach((cb) => cb());
+}
+
+export function subscribeImageStatus(
+  id: CharacterId,
+  expression: Expression,
+  callback: () => void
+): () => void {
+  if (!hasFacePhoto(id)) return () => undefined;
+  const key = getCacheKey(id, expression);
+  let set = imageListeners.get(key);
+  if (!set) {
+    set = new Set();
+    imageListeners.set(key, set);
+  }
+  set.add(callback);
+  return () => {
+    set?.delete(callback);
+    if (set && set.size === 0) {
+      imageListeners.delete(key);
+    }
+  };
 }
 
 export function isImageFailed(id: CharacterId, expression: Expression = 'feliz'): boolean {
   const entry = imageCache.get(getCacheKey(id, expression));
-  return entry?.status === 'failed';
+  if (!entry || entry.status !== 'failed') return false;
+  // Permite tentar novamente se já passou o cooldown
+  if (entry.failedAt && Date.now() - entry.failedAt > RETRY_COOLDOWN_MS) {
+    return false;
+  }
+  return true;
 }
 
-function loadSingleImage(id: CharacterId, expression: Expression): void {
+export function isImageLoaded(id: CharacterId, expression: Expression = 'feliz'): boolean {
+  const entry = imageCache.get(getCacheKey(id, expression));
+  return Boolean(entry && entry.status === 'loaded' && entry.img.naturalWidth > 0);
+}
+
+function loadSingleImage(id: CharacterId, expression: Expression, highPriority = false): void {
   const url = getFaceUrl(id, expression);
-  if (!url) return;
+  if (!url || typeof Image === 'undefined') return;
   const key = getCacheKey(id, expression);
-  if (imageCache.has(key)) return;
+  const existing = imageCache.get(key);
+
+  if (existing) {
+    if (existing.status === 'loaded' || existing.status === 'loading') return;
+    if (existing.failedAt && Date.now() - existing.failedAt < RETRY_COOLDOWN_MS) return;
+  }
 
   const img = new Image();
+  img.decoding = 'async';
+  if (highPriority) {
+    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+  }
+
   const entry: ImageState = { img, status: 'loading' };
   imageCache.set(key, entry);
 
   img.onload = () => {
     if (img.naturalWidth > 0) {
       entry.status = 'loaded';
+      // Pré-decodifica em segundo plano para evitar engasgo ao desenhar no canvas no iOS
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => undefined);
+      }
     } else {
       entry.status = 'failed';
+      entry.failedAt = Date.now();
     }
+    notifyImageListeners(key);
   };
   img.onerror = () => {
-    // Falha silenciosa: marca como failed para usar fallback SVG/Canvas imediato
+    // Falha silenciosa: marca como failed temporariamente para usar fallback SVG/Canvas imediato
     entry.status = 'failed';
+    entry.failedAt = Date.now();
+    notifyImageListeners(key);
   };
   img.src = url;
 }
 
+function scheduleSecondaryExpressions(): void {
+  if (idlePreloadScheduled || typeof window === 'undefined') return;
+  idlePreloadScheduled = true;
+  const run = () => {
+    for (const id of CHILD_IDS) {
+      loadSingleImage(id, 'susto', false);
+      loadSingleImage(id, 'derrota', false);
+    }
+    for (const id of ALL_FAMILY_IDS) {
+      loadSingleImage(id, 'feliz', false);
+    }
+  };
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof win.requestIdleCallback === 'function') {
+    win.requestIdleCallback(run, { timeout: 1800 });
+  } else {
+    window.setTimeout(run, 700);
+  }
+}
+
 export function preloadCharacterImages(ids?: CharacterId[]): void {
   if (typeof Image === 'undefined') return;
-  const targets = ids ?? [...CHILD_IDS, ...SPECIAL_IDS];
-  for (const id of targets) {
-    if (isChildCharacter(id)) {
+  if (!ids) {
+    // Prioriza as 3 fotos "feliz" usadas logo na primeira tela; carrega o resto em idle
+    for (const id of CHILD_IDS) {
+      loadSingleImage(id, 'feliz', true);
+    }
+    scheduleSecondaryExpressions();
+    return;
+  }
+
+  for (const id of ids) {
+    if (hasFacePhoto(id)) {
       for (const expr of EXPRESSIONS) {
-        loadSingleImage(id, expr);
+        loadSingleImage(id, expr, expr === 'feliz');
       }
-    } else {
-      loadSingleImage(id, 'feliz');
     }
   }
 }
 
 export function getCachedImage(id: CharacterId, expression: Expression): HTMLImageElement | null {
+  if (!hasFacePhoto(id)) return null;
   const key = getCacheKey(id, expression);
   let entry = imageCache.get(key);
-  if (!entry && typeof Image !== 'undefined') {
+  if (
+    (!entry || (entry.status === 'failed' && entry.failedAt && Date.now() - entry.failedAt > RETRY_COOLDOWN_MS)) &&
+    typeof Image !== 'undefined'
+  ) {
     loadSingleImage(id, expression);
     entry = imageCache.get(key);
   }
   if (entry && entry.status === 'loaded' && entry.img.naturalWidth > 0) {
     return entry.img;
   }
-  // Para crianças, tenta cair para a expressão feliz se a solicitada ainda estiver carregando
-  if (isChildCharacter(id) && expression !== 'feliz') {
+  // Para personagens com foto real, tenta cair para a expressão feliz se a solicitada ainda estiver carregando
+  if (expression !== 'feliz') {
     const felizEntry = imageCache.get(`${id}_feliz`);
     if (felizEntry && felizEntry.status === 'loaded' && felizEntry.img.naturalWidth > 0) {
       return felizEntry.img;
@@ -553,9 +868,7 @@ function drawSpecialIllustration(
   const stickerW = Math.max(3, s * 0.055);
 
   ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
-  ctx.shadowBlur = Math.max(4, s * 0.12);
-  ctx.shadowOffsetY = Math.max(2, s * 0.04);
+  // Sem shadowBlur por frame (muito custoso no iOS Safari)
 
   switch (id) {
     case 'steve': {
@@ -1283,7 +1596,7 @@ export function drawCharacterOnCanvas(
   if (angle !== 0) ctx.rotate(angle);
   if (facing === -1) ctx.scale(-1, 1);
 
-  if (isChildCharacter(characterId)) {
+  if (hasFacePhoto(characterId)) {
     const headY = showBody ? -safeSize * 0.14 : 0;
     const headR = showBody ? safeSize * 0.34 : safeSize * 0.44;
 
@@ -1298,18 +1611,17 @@ export function drawCharacterOnCanvas(
       });
     }
 
-    // Sombra suave do adesivo
-    ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.3)';
-    ctx.shadowBlur = Math.max(5, safeSize * 0.14);
-    ctx.shadowOffsetY = Math.max(2, safeSize * 0.05);
+    // Sombra adesivo leve (sem shadowBlur para manter 60fps no iOS)
+    ctx.beginPath();
+    ctx.arc(0, headY + Math.max(2, safeSize * 0.045), headR + stickerW, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.fill();
 
     // Anel externo branco de adesivo
     ctx.beginPath();
     ctx.arc(0, headY, headR + stickerW, 0, Math.PI * 2);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-    ctx.restore();
 
     // Anel fino na cor do tema
     ctx.beginPath();
@@ -1325,14 +1637,15 @@ export function drawCharacterOnCanvas(
     ctx.clip();
 
     if (img) {
-      // Crop cover centralizado
+      // Crop cover alinhado levemente ao topo (center 25%) para preservar rosto/cabelo
       const iw = img.naturalWidth;
       const ih = img.naturalHeight;
       const diameter = headR * 2;
       const scale = Math.max(diameter / iw, diameter / ih);
       const dw = iw * scale;
       const dh = ih * scale;
-      ctx.drawImage(img, -dw / 2, headY - dh / 2, dw, dh);
+      const dy = headY - headR - (dh - diameter) * 0.25;
+      ctx.drawImage(img, -dw / 2, dy, dw, dh);
     } else {
       // Fallback cartoon simpático com a inicial enquanto carrega
       ctx.fillStyle = '#FDE2C8';
@@ -1355,44 +1668,8 @@ export function drawCharacterOnCanvas(
       drawDizzyStars(ctx, 0, headY - headR - safeSize * 0.06, headR * 0.72, animTime);
     }
   } else {
-    // Personagem especial
-    const img = getCachedImage(characterId, expression);
-    if (img) {
-      if (showBody) {
-        drawBodyAndLimbs(ctx, {
-          size: safeSize,
-          animTime,
-          shirtColor: meta.primaryColor,
-          pantsColor: meta.secondaryColor,
-          shoeColor: meta.accentColor,
-          capeColor,
-        });
-      }
-      const headY = showBody ? -safeSize * 0.14 : 0;
-      const drawR = showBody ? safeSize * 0.36 : safeSize * 0.46;
-
-      ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.3)';
-      ctx.shadowBlur = Math.max(4, safeSize * 0.12);
-      ctx.beginPath();
-      ctx.arc(0, headY, drawR + stickerW, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(0, headY, drawR, 0, Math.PI * 2);
-      ctx.clip();
-      const iw = img.naturalWidth;
-      const ih = img.naturalHeight;
-      const diameter = drawR * 2;
-      const sc = Math.max(diameter / iw, diameter / ih);
-      ctx.drawImage(img, (-iw * sc) / 2, headY - (ih * sc) / 2, iw * sc, ih * sc);
-      ctx.restore();
-    } else {
-      drawSpecialIllustration(ctx, characterId, expression, safeSize, animTime, showBody, capeColor);
-    }
+    // Personagem especial (ilustração vetorial/canvas embutida)
+    drawSpecialIllustration(ctx, characterId, expression, safeSize, animTime, showBody, capeColor);
 
     if (expression === 'susto') {
       drawSweatDrop(ctx, safeSize * 0.34, -safeSize * 0.32, Math.max(4, safeSize * 0.08));

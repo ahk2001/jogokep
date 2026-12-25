@@ -1,5 +1,19 @@
 export type ChildId = 'kennedy' | 'eloa' | 'pietro';
 
+export type FamilyCharacterId =
+  | 'vo'
+  | 'pai'
+  | 'vo_f'
+  | 'tio_di'
+  | 'mae'
+  | 'dinda'
+  | 'ke_mae'
+  | 'ke_dinda'
+  | 'ke_tia_magda'
+  | 'ke_vo'
+  | 'ke_vo_m'
+  | 'ke_pai';
+
 export type SpecialCharacterId =
   | 'steve'
   | 'cr7'
@@ -10,13 +24,19 @@ export type SpecialCharacterId =
   | 'elsa'
   | 'unicornio';
 
-export type CharacterId = ChildId | SpecialCharacterId;
+export type CharacterId = ChildId | FamilyCharacterId | SpecialCharacterId;
 
 export type Expression = 'feliz' | 'susto' | 'derrota';
 
 export type Difficulty = 'easy' | 'challenge';
 
-export type GameId = 'voo-maluco' | 'corrida-turbo' | 'corre-corre' | 'corta-tudo';
+export type GameId =
+  | 'voo-maluco'
+  | 'corrida-turbo'
+  | 'corre-corre'
+  | 'corta-tudo'
+  | 'caca-palavras'
+  | 'desafio-matematico';
 
 export type SoundEffect =
   | 'jump'
@@ -45,7 +65,9 @@ export type ThemeId =
 export interface CharacterMeta {
   id: CharacterId;
   name: string;
+  nameByPlayer?: Partial<Record<ChildId, string>>;
   isChild: boolean;
+  exclusiveTo?: ChildId | ChildId[];
   cost: number;
   primaryColor: string;
   secondaryColor: string;

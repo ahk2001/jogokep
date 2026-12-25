@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Coins, Home, RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import type { CharacterId, ChildId, Expression } from '../types/arcade';
 import { CharacterAvatar } from './CharacterAvatar';
+import { getCharacterName } from '../utils/assets';
 
 interface GameOverModalProps {
   open: boolean;
@@ -117,7 +118,7 @@ export function GameOverModal({
                 characterId={character}
                 expression={expression}
                 size={76}
-                alt={character}
+                alt={getCharacterName(character, player)}
               />
             </div>
           ) : null}

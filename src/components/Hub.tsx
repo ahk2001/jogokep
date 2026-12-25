@@ -13,7 +13,14 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { CharacterId, ChildId, Difficulty, GameId } from '../types/arcade';
-import { CHARACTERS, CHARACTER_LIST } from '../utils/assets';
+import {
+  CHARACTERS,
+  CHARACTER_LIST,
+  getCharacterName,
+  getFamilyCharactersForPlayer,
+  isFamilyCharacter,
+  preloadCharacterImages,
+} from '../utils/assets';
 import { getCharacterCost } from '../state/useArcadeStore';
 import { CharacterAvatar } from './CharacterAvatar';
 import { InstallAppBanner } from './InstallAppBanner';
@@ -103,6 +110,20 @@ const WIZARD_GAMES: Array<{
     emoji: '🍉',
     gradient: 'from-pink-500 via-fuchsia-500 to-purple-500',
   },
+  {
+    id: 'caca-palavras',
+    title: 'Caça-Palavras',
+    tagline: 'Ache as palavras secretas',
+    emoji: '🔎',
+    gradient: 'from-emerald-400 via-teal-400 to-cyan-500',
+  },
+  {
+    id: 'desafio-matematico',
+    title: 'Conta Maluca',
+    tagline: 'Resolva contas e combos!',
+    emoji: '🧮',
+    gradient: 'from-violet-500 via-purple-500 to-fuchsia-500',
+  },
 ];
 
 export function Hub({
@@ -144,6 +165,12 @@ export function Hub({
     clearAdvanceTimer();
   }, [step]);
 
+  useEffect(() => {
+    if (step === 2) {
+      preloadCharacterImages(getFamilyCharactersForPlayer(player).map((c) => c.id));
+    }
+  }, [step, player]);
+
   const scheduleStep = (next: HubStep, delay = 180) => {
     clearAdvanceTimer();
     advanceTimerRef.current = window.setTimeout(() => {
@@ -160,9 +187,25 @@ export function Hub({
   };
 
   const playerMeta = CHARACTERS[player];
-  const charMeta = CHARACTERS[character];
-  const specialCharacters = CHARACTER_LIST.filter((c) => !c.isChild);
+  const charDisplayName = getCharacterName(character, player);
+  const familyCharacters = getFamilyCharactersForPlayer(player);
+  const familySectionLabel =
+    player === 'pietro'
+      ? '❤️ Família do Pietro'
+      : player === 'eloa'
+        ? '❤️ Família da Eloa'
+        : '❤️ Família do Kennedy';
+  const familyBadgeGradient =
+    player === 'eloa'
+      ? 'from-pink-500 via-fuchsia-400 to-cyan-400'
+      : player === 'kennedy'
+        ? 'from-sky-500 via-blue-500 to-emerald-400'
+        : 'from-red-500 via-orange-400 to-blue-500';
+  const specialCharacters = CHARACTER_LIST.filter(
+    (c) => !c.isChild && !isFamilyCharacter(c.id)
+  );
   const confirmChar = confirmBuyId ? CHARACTERS[confirmBuyId] : null;
+  const confirmCharName = confirmBuyId ? getCharacterName(confirmBuyId, player) : '';
   const confirmCost = confirmBuyId ? getCharacterCost(confirmBuyId) : 0;
 
   const handlePickKid = (kidId: ChildId) => {
@@ -181,10 +224,10 @@ export function Hub({
     }
 
     const cost = getCharacterCost(charId);
-    const meta = CHARACTERS[charId];
+    const displayName = getCharacterName(charId, player);
     if (coins < cost) {
       setConfirmBuyId(null);
-      showTempTip(`Faltam ${cost - coins} moedas para ${meta.name}! 🪙`);
+      showTempTip(`Faltam ${cost - coins} moedas para ${displayName}! 🪙`);
       return;
     }
 
@@ -281,6 +324,7 @@ export function Hub({
                         expression="feliz"
                         size={92}
                         alt={meta?.name ?? kid.id}
+                        priority
                       />
                     </div>
                     <span className="font-display text-3xl font-extrabold tracking-tight text-outline sm:text-4xl">
@@ -322,11 +366,11 @@ export function Hub({
                   characterId={confirmBuyId}
                   expression="feliz"
                   size={64}
-                  alt={confirmChar.name}
+                  alt={confirmCharName}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="font-display text-lg font-extrabold text-slate-800">
-                    Desbloquear {confirmChar.name}?
+                    Desbloquear {confirmCharName}?
                   </div>
                   <div className="text-xs font-bold text-amber-700">
                     Custa 🪙 {confirmCost} moedas
@@ -354,38 +398,149 @@ export function Hub({
               </div>
             ) : null}
 
-            <div className="grid w-full grid-cols-3 gap-2.5 sm:grid-cols-3 sm:gap-4 md:grid-cols-5">
-              {/* Meu rosto */}
-              <button
-                type="button"
-                onClick={() => handlePickCharacter(player)}
-                className={`relative flex min-h-[126px] flex-col items-center justify-center gap-1.5 rounded-3xl border-4 p-2.5 text-center transition-all duration-150 hover:-translate-y-1 active:scale-95 sm:min-h-[146px] sm:p-3 ${
-                  character === player
-                    ? 'border-white bg-gradient-to-b from-yellow-200 via-amber-100 to-white shadow-[0_7px_0_rgba(245,158,11,0.55)] ring-4 ring-amber-400'
-                    : 'border-white bg-white/95 shadow-[0_6px_0_rgba(15,23,42,0.14)]'
-                }`}
-              >
-                {character === player ? (
-                  <span className="absolute -top-2.5 right-1.5 rounded-full border-2 border-white bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
-                    ✓
+            {familyCharacters.length > 0 ? (
+              <div className="flex w-full flex-col gap-2.5">
+                <div className="flex items-center justify-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border-2 border-white bg-gradient-to-r ${familyBadgeGradient} px-3.5 py-1 font-display text-xs font-extrabold uppercase tracking-wide text-white shadow sm:text-sm`}
+                  >
+                    {familySectionLabel}
                   </span>
-                ) : null}
-                <CharacterAvatar
-                  characterId={player}
-                  expression="feliz"
-                  size={66}
-                  alt={playerMeta?.name ?? player}
-                />
-                <span className="font-display text-sm font-extrabold leading-tight text-slate-800 sm:text-base">
-                  Meu rosto
-                </span>
-              </button>
+                </div>
 
-              {/* Os 8 bonecos especiais */}
+                <div
+                  className={`grid w-full grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 ${
+                    familyCharacters.length > 6 ? 'md:grid-cols-4' : 'md:grid-cols-7'
+                  }`}
+                >
+                  {/* Meu rosto */}
+                  <button
+                    type="button"
+                    onClick={() => handlePickCharacter(player)}
+                    className={`relative flex min-h-[126px] flex-col items-center justify-center gap-1.5 rounded-3xl border-4 p-2.5 text-center transition-all duration-150 hover:-translate-y-1 active:scale-95 sm:min-h-[142px] sm:p-3 ${
+                      character === player
+                        ? 'border-white bg-gradient-to-b from-yellow-200 via-amber-100 to-white shadow-[0_7px_0_rgba(245,158,11,0.55)] ring-4 ring-amber-400'
+                        : 'border-white bg-white/95 shadow-[0_6px_0_rgba(15,23,42,0.14)]'
+                    }`}
+                  >
+                    {character === player ? (
+                      <span className="absolute -top-2.5 right-1.5 rounded-full border-2 border-white bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
+                        ✓
+                      </span>
+                    ) : null}
+                    <CharacterAvatar
+                      characterId={player}
+                      expression="feliz"
+                      size={64}
+                      alt={playerMeta?.name ?? player}
+                    />
+                    <span className="font-display text-sm font-extrabold leading-tight text-slate-800 sm:text-base">
+                      Meu rosto
+                    </span>
+                  </button>
+
+                  {familyCharacters.map((meta) => {
+                    const unlocked = unlockedCharacters.includes(meta.id);
+                    const isSelected = character === meta.id;
+                    const cost = getCharacterCost(meta.id);
+                    const displayName = getCharacterName(meta.id, player);
+
+                    return (
+                      <button
+                        key={meta.id}
+                        type="button"
+                        onClick={() => handlePickCharacter(meta.id)}
+                        className={`relative flex min-h-[126px] flex-col items-center justify-center gap-1.5 rounded-3xl border-4 p-2.5 text-center transition-all duration-150 hover:-translate-y-1 active:scale-95 sm:min-h-[142px] sm:p-3 ${
+                          isSelected
+                            ? 'border-white bg-gradient-to-b from-yellow-200 via-amber-100 to-white shadow-[0_7px_0_rgba(245,158,11,0.55)] ring-4 ring-amber-400'
+                            : unlocked
+                              ? 'border-white bg-white/95 shadow-[0_6px_0_rgba(15,23,42,0.14)]'
+                              : 'border-white/80 bg-rose-50/95 shadow-[0_5px_0_rgba(15,23,42,0.12)]'
+                        }`}
+                      >
+                        {isSelected ? (
+                          <span className="absolute -top-2.5 right-1.5 rounded-full border-2 border-white bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
+                            ✓
+                          </span>
+                        ) : null}
+
+                        <div className={`relative ${!unlocked ? 'opacity-75 grayscale-[35%]' : ''}`}>
+                          <CharacterAvatar
+                            characterId={meta.id}
+                            expression="feliz"
+                            size={64}
+                            alt={displayName}
+                          />
+                          {!unlocked ? (
+                            <div className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/35">
+                              <Lock className="h-6 w-6 text-white drop-shadow" />
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <span className="font-display w-full truncate text-sm font-extrabold leading-tight text-slate-800 sm:text-base">
+                          {displayName}
+                        </span>
+
+                        {!unlocked ? (
+                          <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold text-amber-950">
+                            🪙 {cost}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-1 flex items-center justify-center gap-2">
+                  <span className="rounded-full bg-white/25 px-3 py-0.5 font-display text-xs font-extrabold uppercase tracking-wide text-white backdrop-blur-xs">
+                    ✨ Bonecos Especiais
+                  </span>
+                </div>
+              </div>
+            ) : null}
+
+            <div
+              className={`grid w-full grid-cols-3 gap-2.5 sm:gap-4 ${
+                familyCharacters.length > 0
+                  ? 'sm:grid-cols-4 md:grid-cols-4'
+                  : 'sm:grid-cols-3 md:grid-cols-5'
+              }`}
+            >
+              {/* Meu rosto (quando não há seção da família do Pietro) */}
+              {familyCharacters.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => handlePickCharacter(player)}
+                  className={`relative flex min-h-[126px] flex-col items-center justify-center gap-1.5 rounded-3xl border-4 p-2.5 text-center transition-all duration-150 hover:-translate-y-1 active:scale-95 sm:min-h-[146px] sm:p-3 ${
+                    character === player
+                      ? 'border-white bg-gradient-to-b from-yellow-200 via-amber-100 to-white shadow-[0_7px_0_rgba(245,158,11,0.55)] ring-4 ring-amber-400'
+                      : 'border-white bg-white/95 shadow-[0_6px_0_rgba(15,23,42,0.14)]'
+                  }`}
+                >
+                  {character === player ? (
+                    <span className="absolute -top-2.5 right-1.5 rounded-full border-2 border-white bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
+                      ✓
+                    </span>
+                  ) : null}
+                  <CharacterAvatar
+                    characterId={player}
+                    expression="feliz"
+                    size={66}
+                    alt={playerMeta?.name ?? player}
+                  />
+                  <span className="font-display text-sm font-extrabold leading-tight text-slate-800 sm:text-base">
+                    Meu rosto
+                  </span>
+                </button>
+              ) : null}
+
+              {/* Os bonecos especiais (e Tia Duda para Kennedy e Eloa) */}
               {specialCharacters.map((meta) => {
                 const unlocked = unlockedCharacters.includes(meta.id);
                 const isSelected = character === meta.id;
                 const cost = getCharacterCost(meta.id);
+                const displayName = getCharacterName(meta.id, player);
 
                 return (
                   <button
@@ -411,7 +566,7 @@ export function Hub({
                         characterId={meta.id}
                         expression="feliz"
                         size={66}
-                        alt={meta.name}
+                        alt={displayName}
                       />
                       {!unlocked ? (
                         <div className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/40">
@@ -421,7 +576,7 @@ export function Hub({
                     </div>
 
                     <span className="font-display w-full truncate text-sm font-extrabold leading-tight text-slate-800 sm:text-base">
-                      {meta.name}
+                      {displayName}
                     </span>
 
                     {!unlocked ? (
@@ -501,7 +656,7 @@ export function Hub({
                   Desafio
                 </span>
                 <span className="rounded-full bg-white/25 px-4 py-1 text-sm font-bold backdrop-blur-xs sm:text-base">
-                  Mais rápido • 2x moedas
+                  Mais rápido • 1.5x moedas
                 </span>
               </button>
             </div>
@@ -525,7 +680,7 @@ export function Hub({
                   characterId={character}
                   expression="feliz"
                   size={36}
-                  alt={charMeta?.name ?? character}
+                  alt={charDisplayName}
                 />
                 <span className="font-display text-sm font-extrabold text-slate-800 sm:text-base">
                   {playerMeta?.name ?? player}
@@ -564,8 +719,10 @@ export function Hub({
             </h1>
 
             <div className="grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-5">
-              {WIZARD_GAMES.map((game) => {
+              {WIZARD_GAMES.map((game, idx) => {
                 const best = byChild[player]?.[game.id] ?? 0;
+                const isLastOdd =
+                  WIZARD_GAMES.length % 2 === 1 && idx === WIZARD_GAMES.length - 1;
 
                 return (
                   <button
@@ -575,7 +732,9 @@ export function Hub({
                       onButtonClick();
                       onStartGame(game.id);
                     }}
-                    className={`sticker-card game-card-shine group relative flex min-h-[124px] items-center gap-4 overflow-hidden rounded-[2rem] bg-gradient-to-br ${game.gradient} p-4 text-left text-white sm:min-h-[158px] sm:p-5`}
+                    className={`sticker-card game-card-shine group relative flex min-h-[124px] items-center gap-4 overflow-hidden rounded-[2rem] bg-gradient-to-br ${game.gradient} p-4 text-left text-white sm:min-h-[158px] sm:p-5 ${
+                      isLastOdd ? 'sm:col-span-2 sm:mx-auto sm:w-full sm:max-w-xl' : ''
+                    }`}
                   >
                     <div className="arcade-dots pointer-events-none absolute inset-0 opacity-35" />
 

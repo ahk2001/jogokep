@@ -4,8 +4,10 @@ import {
   CHARACTERS,
   getFaceUrl,
   getFallbackSvgDataUri,
-  isChildCharacter,
+  hasFacePhoto,
   isImageFailed,
+  isImageLoaded,
+  subscribeImageStatus,
 } from '../utils/assets';
 
 export interface CharacterAvatarProps {
@@ -15,6 +17,7 @@ export interface CharacterAvatarProps {
   className?: string;
   showBody?: boolean;
   alt?: string;
+  priority?: boolean;
 }
 
 export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
@@ -24,20 +27,44 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
   className = '',
   showBody = false,
   alt,
+  priority = false,
 }) => {
   const meta = CHARACTERS[characterId];
   const primaryUrl = getFaceUrl(characterId, expression);
-  const [failed, setFailed] = useState<boolean>(() => isImageFailed(characterId, expression));
+  const usesPhoto = hasFacePhoto(characterId);
+  const [failed, setFailed] = useState<boolean>(() =>
+    primaryUrl ? isImageFailed(characterId, expression) : true
+  );
+  const [loaded, setLoaded] = useState<boolean>(() =>
+    primaryUrl ? isImageLoaded(characterId, expression) : true
+  );
 
   useEffect(() => {
+    if (!primaryUrl) {
+      setFailed(true);
+      setLoaded(true);
+      return;
+    }
+
     setFailed(isImageFailed(characterId, expression));
+    setLoaded(isImageLoaded(characterId, expression));
+
+    return subscribeImageStatus(characterId, expression, () => {
+      if (isImageLoaded(characterId, expression)) {
+        setFailed(false);
+        setLoaded(true);
+      } else if (isImageFailed(characterId, expression)) {
+        setFailed(true);
+        setLoaded(true);
+      }
+    });
   }, [characterId, expression, primaryUrl]);
 
   const useFallback = !primaryUrl || failed;
   const imgSrc = useFallback ? getFallbackSvgDataUri(characterId, expression) : primaryUrl;
-  const isChild = isChildCharacter(characterId);
   const borderWidth = Math.max(2, Math.round(size * 0.065));
   const label = alt ?? `${meta.name} (${expression})`;
+  const fetchPriorityAttr = priority ? 'high' : 'auto';
 
   const headContent = (
     <div
@@ -46,20 +73,47 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
         width: size,
         height: size,
         border: `${borderWidth}px solid #ffffff`,
-        boxShadow: `0 6px 14px rgba(15, 23, 42, 0.25), 0 0 0 2px ${meta.primaryColor}`,
+        boxShadow: `0 5px 12px rgba(15, 23, 42, 0.22), 0 0 0 2px ${meta.primaryColor}`,
         background: `linear-gradient(145deg, ${meta.primaryColor}, ${meta.secondaryColor})`,
       }}
     >
+      {/* Inicial simpática visível apenas enquanto a foto real ainda baixa */}
+      {usesPhoto && !useFallback && !loaded ? (
+        <span
+          aria-hidden="true"
+          className="font-display font-extrabold text-white/95"
+          style={{ fontSize: Math.round(size * 0.42) }}
+        >
+          {meta.name[0]}
+        </span>
+      ) : null}
+
       <img
         src={imgSrc}
         alt={label}
+        width={size}
+        height={size}
         draggable={false}
-        onError={() => {
-          if (!useFallback) setFailed(true);
+        decoding="async"
+        loading={priority || !usesPhoto ? 'eager' : 'lazy'}
+        fetchPriority={fetchPriorityAttr}
+        onLoad={(e) => {
+          if (e.currentTarget.naturalWidth > 0) {
+            setLoaded(true);
+            setFailed(false);
+          }
         }}
-        className="w-full h-full object-cover"
+        onError={() => {
+          if (!useFallback) {
+            setFailed(true);
+            setLoaded(true);
+          }
+        }}
+        className={`absolute inset-0 w-full h-full object-cover ${
+          !useFallback && !loaded ? 'opacity-0' : 'opacity-100'
+        } transition-opacity duration-200`}
         style={{
-          objectPosition: isChild ? 'center 25%' : 'center center',
+          objectPosition: usesPhoto ? 'center 25%' : 'center center',
         }}
       />
     </div>

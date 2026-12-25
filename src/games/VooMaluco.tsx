@@ -5,6 +5,7 @@ import {
   drawCharacterOnCanvas,
   preloadCharacterImages,
 } from '../utils/assets';
+import { getSafeDevicePixelRatio } from '../utils/device';
 import {
   drawCollectibleCoin,
   drawThemeBackground,
@@ -21,7 +22,11 @@ interface Obstacle {
   x: number;
   width: number;
   gapY: number;
+  baseGapY: number;
   gapHeight: number;
+  moveAmp: number;
+  moveSpeed: number;
+  movePhase: number;
   passed: boolean;
   scaredForThis: boolean;
 }
@@ -32,6 +37,8 @@ interface Coin {
   radius: number;
   collected: boolean;
   value: number;
+  followObstacleId?: number;
+  followOffsetY?: number;
 }
 
 interface Particle {
@@ -82,9 +89,12 @@ interface EngineState {
   // Partida
   score: number;
   coins: number;
+  coinCredit: number;
   lives: number;
   maxLives: number;
   combo: number;
+  challengeTime: number;
+  challengeLevel: number;
   beatRecordNotified: boolean;
   dyingTimer: number;
   gameOverSent: boolean;
@@ -192,7 +202,7 @@ export default function VooMaluco(props: GameProps) {
   } = props;
 
   const isEasy = difficulty === 'easy';
-  const coinMultiplier = isEasy ? 1 : 2;
+  const coinMultiplier = isEasy ? 1 : 1.5;
   const maxLives = isEasy ? 3 : 1;
 
   const charMeta = CHARACTERS[character];
@@ -230,6 +240,7 @@ export default function VooMaluco(props: GameProps) {
     lives: maxLives,
     expression: 'feliz' as Expression,
     newBest: false,
+    level: 1,
   });
 
   const engineRef = useRef<EngineState>({
@@ -253,9 +264,12 @@ export default function VooMaluco(props: GameProps) {
     hitFreezeTimer: 0,
     score: 0,
     coins: 0,
+    coinCredit: 0,
     lives: maxLives,
     maxLives,
     combo: 0,
+    challengeTime: 0,
+    challengeLevel: 1,
     beatRecordNotified: false,
     dyingTimer: 0,
     gameOverSent: false,
@@ -277,7 +291,8 @@ export default function VooMaluco(props: GameProps) {
         prev.coins === state.coins &&
         prev.lives === state.lives &&
         prev.expression === state.expression &&
-        prev.newBest === state.beatRecordNotified
+        prev.newBest === state.beatRecordNotified &&
+        prev.level === state.challengeLevel
       ) {
         return prev;
       }
@@ -288,6 +303,7 @@ export default function VooMaluco(props: GameProps) {
         lives: state.lives,
         expression: state.expression,
         newBest: state.beatRecordNotified,
+        level: state.challengeLevel,
       };
     });
   }, []);
@@ -375,9 +391,12 @@ export default function VooMaluco(props: GameProps) {
       s.hitFreezeTimer = 0;
       s.score = 0;
       s.coins = 0;
+      s.coinCredit = 0;
       s.lives = maxLives;
       s.maxLives = maxLives;
       s.combo = 0;
+      s.challengeTime = 0;
+      s.challengeLevel = 1;
       s.beatRecordNotified = false;
       s.dyingTimer = 0;
       s.gameOverSent = false;
@@ -395,14 +414,21 @@ export default function VooMaluco(props: GameProps) {
     [maxLives, syncHud]
   );
 
+  const getChallengeProgress = useCallback(
+    (score: number, challengeTime: number) => score + challengeTime * 0.2,
+    []
+  );
+
   const getSpeedFactor = useCallback(
-    (score: number) => {
+    (score: number, challengeTime = 0) => {
       if (isEasy) {
         return Math.min(0.84, 0.7 + score * 0.004);
       }
-      return Math.min(1.35, 1.0 + score * 0.015);
+      // Começa exatamente em 1.0 e acelera de forma contínua até 1.92x
+      const progress = getChallengeProgress(score, challengeTime);
+      return Math.min(1.92, 1.0 + progress * 0.0155);
     },
-    [isEasy]
+    [getChallengeProgress, isEasy]
   );
 
   const spawnObstacle = useCallback(
@@ -410,10 +436,20 @@ export default function VooMaluco(props: GameProps) {
       const layout = computeLayout(state.width, state.height);
       const horizonY = layout.horizonY;
       const obsWidth = Math.max(46, Math.min(78, state.width * 0.135));
+      const progress = isEasy
+        ? 0
+        : getChallengeProgress(state.score, state.challengeTime);
 
-      // Abertura generosa no Fácil (6 anos) e mais justa no Desafio (10 anos)
+      // Abertura generosa no Fácil (6 anos). No Desafio começa igual ao padrão atual
+      // e fecha gradualmente conforme pontos/tempo aumentam (mantendo piso justo).
       const easyGap = Math.max(state.playerSize * 3.15, horizonY * 0.38);
-      const challengeGap = Math.max(state.playerSize * 2.45, horizonY * 0.29);
+      const shrink = Math.min(1, progress / 55);
+      const challengeSizeMult = 2.45 - 0.53 * shrink; // 2.45 -> 1.92
+      const challengeHorizonMult = 0.29 - 0.065 * shrink; // 0.29 -> 0.225
+      const challengeGap = Math.max(
+        state.playerSize * challengeSizeMult,
+        horizonY * challengeHorizonMult
+      );
       const gapHeight = Math.min(
         horizonY * 0.54,
         isEasy ? easyGap : challengeGap
@@ -423,39 +459,78 @@ export default function VooMaluco(props: GameProps) {
       const minGapY = Math.min(minMargin, horizonY * 0.42);
       const maxGapY = Math.max(minGapY + 14, horizonY - minGapY);
 
-      // Suaviza variação vertical em relação ao obstáculo anterior no modo Fácil
+      // Suaviza variação vertical no Fácil; no Desafio aumenta amplitude com o tempo
       let gapY: number;
       const last = state.obstacles[state.obstacles.length - 1];
       if (last && isEasy) {
         const delta = (Math.random() - 0.5) * (horizonY * 0.38);
         gapY = Math.max(minGapY, Math.min(maxGapY, last.gapY + delta));
+      } else if (last && progress >= 16) {
+        // Favorece trocas de altura mais dinâmicas sem ficar impossível
+        const mid = (minGapY + maxGapY) * 0.5;
+        const preferOpposite = Math.random() < Math.min(0.7, 0.25 + progress * 0.01);
+        if (preferOpposite) {
+          const targetTop = last.baseGapY > mid;
+          gapY = targetTop
+            ? minGapY + Math.random() * ((maxGapY - minGapY) * 0.45)
+            : maxGapY - Math.random() * ((maxGapY - minGapY) * 0.45);
+        } else {
+          gapY = minGapY + Math.random() * (maxGapY - minGapY);
+        }
       } else {
         gapY = minGapY + Math.random() * (maxGapY - minGapY);
       }
 
+      // Obstáculos móveis no Modo Difícil a partir do progresso ~12 (Nível 2+)
+      let moveAmp = 0;
+      let moveSpeed = 0;
+      let movePhase = 0;
+      if (!isEasy && progress >= 12) {
+        const moveChance = Math.min(0.68, 0.22 + (progress - 12) * 0.012);
+        if (Math.random() < moveChance) {
+          const availableRoom = Math.max(0, Math.min(gapY - minGapY, maxGapY - gapY));
+          const maxDesiredAmp = Math.min(68, 22 + (progress - 12) * 1.15, (horizonY - gapHeight) * 0.32);
+          if (availableRoom >= 14 && maxDesiredAmp >= 14) {
+            moveAmp = Math.min(availableRoom, 14 + Math.random() * Math.max(4, maxDesiredAmp - 14));
+            const speedBase = 1.05 + Math.min(1.35, (progress - 12) * 0.028);
+            moveSpeed = speedBase + Math.random() * 0.35;
+            movePhase = Math.random() * Math.PI * 2;
+          }
+        }
+      }
+
       const x = state.width + 32 + xOffset;
+      const obsId = state.nextObstacleId++;
       state.obstacles.push({
-        id: state.nextObstacleId++,
+        id: obsId,
         x,
         width: obsWidth,
         gapY,
+        baseGapY: gapY,
         gapHeight,
+        moveAmp,
+        moveSpeed,
+        movePhase,
         passed: false,
         scaredForThis: false,
       });
 
-      // Moeda/anel dourado flutuante no meio da abertura
+      // Moeda/anel dourado flutuante no meio da abertura (acompanha se o obstáculo se mover)
       const coinRadius = Math.max(13, Math.min(20, state.playerSize * 0.28));
+      const coinOffsetY = (Math.random() - 0.5) * (gapHeight * 0.18);
       state.coinItems.push({
         x: x + obsWidth / 2,
-        y: gapY + (Math.random() - 0.5) * (gapHeight * 0.18),
+        y: gapY + coinOffsetY,
         radius: coinRadius,
         collected: false,
         value: coinMultiplier,
+        followObstacleId: moveAmp > 0 ? obsId : undefined,
+        followOffsetY: coinOffsetY,
       });
 
-      // Chance de moeda bônus entre obstáculos!
-      if (Math.random() < (isEasy ? 0.55 : 0.45)) {
+      // Chance de moeda bônus entre obstáculos (aumenta um pouco em níveis mais difíceis!)
+      const bonusChance = isEasy ? 0.55 : Math.min(0.68, 0.45 + progress * 0.005);
+      if (Math.random() < bonusChance) {
         const nextX = x + obsWidth + (isEasy ? 132 : 112) * layout.horizScale;
         const safeBonusMargin = Math.max(36, coinRadius * 2.2);
         const bonusY = Math.max(
@@ -474,7 +549,7 @@ export default function VooMaluco(props: GameProps) {
         });
       }
     },
-    [coinMultiplier, isEasy]
+    [coinMultiplier, getChallengeProgress, isEasy]
   );
 
   const triggerFlap = useCallback(() => {
@@ -655,6 +730,7 @@ export default function VooMaluco(props: GameProps) {
     addFloatingText,
     capeColor: charMeta?.primaryColor || palette.capeFallback,
     character,
+    getChallengeProgress,
     getSpeedFactor,
     isEasy,
     palette,
@@ -668,6 +744,7 @@ export default function VooMaluco(props: GameProps) {
     addFloatingText,
     capeColor: charMeta?.primaryColor || palette.capeFallback,
     character,
+    getChallengeProgress,
     getSpeedFactor,
     isEasy,
     palette,
@@ -850,7 +927,7 @@ export default function VooMaluco(props: GameProps) {
       const rect = container.getBoundingClientRect();
       const width = Math.max(260, Math.floor(rect.width));
       const height = Math.max(200, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = getSafeDevicePixelRatio();
       const targetW = Math.floor(width * dpr);
       const targetH = Math.floor(height * dpr);
 
@@ -961,7 +1038,7 @@ export default function VooMaluco(props: GameProps) {
 
       // Velocidade horizontal do cenário (ajustada para celular retrato e paisagem)
       const layout = computeLayout(s.width, s.height);
-      const speedFactor = deps.getSpeedFactor(s.score);
+      const speedFactor = deps.getSpeedFactor(s.score, s.challengeTime);
       const baseSpeed = 235 * speedFactor * layout.horizScale;
 
       if (s.phase === 'ready') {
@@ -986,6 +1063,26 @@ export default function VooMaluco(props: GameProps) {
       if (s.scareHoldTimer > 0) s.scareHoldTimer = Math.max(0, s.scareHoldTimer - dt);
       if (s.happyBoostTimer > 0) s.happyBoostTimer = Math.max(0, s.happyBoostTimer - dt);
 
+      // Atualiza tempo e nível progressivo do Modo Difícil
+      if (!deps.isEasy) {
+        s.challengeTime += dt;
+        const progress = deps.getChallengeProgress(s.score, s.challengeTime);
+        const nextLevel = 1 + Math.floor(progress / 9);
+        if (nextLevel > s.challengeLevel) {
+          s.challengeLevel = nextLevel;
+          playSoundRef.current('turbo');
+          const levelMsg =
+            nextLevel === 2
+              ? 'NÍVEL 2! ⚡'
+              : nextLevel === 3
+                ? 'NÍVEL 3! 🔥'
+                : `NÍVEL ${nextLevel}! 🚀`;
+          deps.addFloatingText(s, s.width * 0.5, horizonY * 0.28, levelMsg, '#fb923c', 1.32);
+          deps.spawnParticles(s, s.playerX, s.playerY, 12, ['#fb923c', '#fde047', '#ffffff'], 'star', 1.1);
+          deps.syncHud(s);
+        }
+      }
+
       s.scroll += baseSpeed * dt;
 
       // Física vertical do jogador proporcional à altura real da tela
@@ -1001,13 +1098,16 @@ export default function VooMaluco(props: GameProps) {
       );
       s.angle += (targetAngle - s.angle) * Math.min(1, dt * 11);
 
-      // Spawn de obstáculos
+      // Spawn de obstáculos (mantém distância horizontal desafiadora, porém sempre justa)
       s.spawnTimer -= dt;
       if (s.spawnTimer <= 0) {
         deps.spawnObstacle(s, 0);
-        const minInterval = deps.isEasy ? 1.88 : 1.18;
+        const minInterval = deps.isEasy ? 1.88 : 0.86;
         const baseInterval = deps.isEasy ? 2.48 : 1.72;
-        s.spawnTimer = Math.max(minInterval, baseInterval / Math.max(0.82, speedFactor * 0.92));
+        s.spawnTimer = Math.max(
+          minInterval,
+          baseInterval / (deps.isEasy ? Math.max(0.82, speedFactor * 0.92) : speedFactor)
+        );
       }
 
       // Raio de colisão generoso (menor que o círculo visual para ser justo com crianças!)
@@ -1018,6 +1118,9 @@ export default function VooMaluco(props: GameProps) {
       for (let i = s.obstacles.length - 1; i >= 0; i--) {
         const obs = s.obstacles[i];
         obs.x -= baseSpeed * dt;
+        if (obs.moveAmp > 0) {
+          obs.gapY = obs.baseGapY + Math.sin(s.time * obs.moveSpeed + obs.movePhase) * obs.moveAmp;
+        }
 
         // Passou do obstáculo = ponto!
         if (!obs.passed && obs.x + obs.width < s.playerX - hitRadius * 0.6) {
@@ -1097,6 +1200,12 @@ export default function VooMaluco(props: GameProps) {
       for (let i = s.coinItems.length - 1; i >= 0; i--) {
         const coin = s.coinItems[i];
         coin.x -= baseSpeed * dt;
+        if (coin.followObstacleId !== undefined) {
+          const parentObs = s.obstacles.find((o) => o.id === coin.followObstacleId);
+          if (parentObs) {
+            coin.y = parentObs.gapY + (coin.followOffsetY ?? 0);
+          }
+        }
 
         if (!coin.collected) {
           const dx = s.playerX - coin.x;
@@ -1104,7 +1213,12 @@ export default function VooMaluco(props: GameProps) {
           const collectRadius = s.playerSize * 0.56 + coin.radius;
           if (dx * dx + dy * dy <= collectRadius * collectRadius) {
             coin.collected = true;
-            s.coins += coin.value;
+            s.coinCredit += coin.value;
+            const wholeCoins = Math.floor(s.coinCredit);
+            if (wholeCoins > 0) {
+              s.coinCredit -= wholeCoins;
+              s.coins += wholeCoins;
+            }
             s.happyBoostTimer = 0.5;
             if (s.invincibleTimer <= 0) {
               s.expression = 'feliz';
@@ -1120,14 +1234,16 @@ export default function VooMaluco(props: GameProps) {
               'star',
               0.95
             );
-            deps.addFloatingText(
-              s,
-              coin.x,
-              coin.y - 18,
-              `+${coin.value} 🪙`,
-              '#fde047',
-              coin.value > 1 ? 1.18 : 1
-            );
+            if (wholeCoins > 0) {
+              deps.addFloatingText(
+                s,
+                coin.x,
+                coin.y - 18,
+                `+${wholeCoins} 🪙`,
+                '#fde047',
+                wholeCoins > 1 ? 1.18 : 1
+              );
+            }
             deps.syncHud(s);
           }
         }
@@ -1267,6 +1383,11 @@ export default function VooMaluco(props: GameProps) {
               Recorde: {Math.max(bestScore, hud.score)}
             </div>
           )}
+          {!isEasy && hud.phase !== 'ready' && (
+            <div className="mt-1 rounded-full border border-white/80 bg-gradient-to-r from-orange-500 to-rose-500 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow">
+              Nível {hud.level} {hud.level >= 3 ? '🔥' : '⚡'}
+            </div>
+          )}
         </div>
 
         {/* Direita: Tema + Botão Pausa (>=48x48px sem disparar pulo) */}
@@ -1312,7 +1433,7 @@ export default function VooMaluco(props: GameProps) {
           <div className="mt-2 rounded-full bg-slate-900/65 px-3.5 py-1 text-xs font-semibold text-white sm:px-4 sm:text-sm">
             {isEasy
               ? `Vai, ${playerName}! 3 corações no Modo Fácil ⭐`
-              : `Boa sorte, ${playerName}! Moedas em 2x 🔥`}
+              : `Boa sorte, ${playerName}! Moedas em 1.5x 🔥`}
           </div>
         </div>
       )}

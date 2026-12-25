@@ -4,8 +4,9 @@ import {
   CHARACTERS,
   drawCharacterOnCanvas,
   getCachedImage,
-  isChildCharacter,
+  hasFacePhoto,
 } from '../../utils/assets';
+import { isMobileDevice } from '../../utils/device';
 import type { RunnerTheme } from './themes';
 
 export interface ThemeTextures {
@@ -118,7 +119,7 @@ function createRoadTexture(theme: RunnerTheme): THREE.CanvasTexture {
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = isMobileDevice() ? 2 : 4;
   return tex;
 }
 
@@ -291,7 +292,7 @@ export function paintCharacterFaceTexture(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, s, s);
 
-  if (isChildCharacter(characterId)) {
+  if (hasFacePhoto(characterId)) {
     const img = getCachedImage(characterId, expression);
     if (img) {
       const iw = img.naturalWidth;
@@ -303,7 +304,7 @@ export function paintCharacterFaceTexture(
       ctx.beginPath();
       ctx.arc(s / 2, s / 2, s * 0.45, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(img, (s - dw) / 2, (s - dh) / 2, dw, dh);
+      ctx.drawImage(img, (s - dw) / 2, (s - dh) * 0.25, dw, dh);
       ctx.restore();
       // Borda adesivo
       ctx.strokeStyle = meta.primaryColor;
@@ -324,5 +325,5 @@ export function paintCharacterFaceTexture(
     size: s * 0.88,
     showBody: false,
   });
-  return isChildCharacter(characterId) ? false : true;
+  return hasFacePhoto(characterId) ? false : true;
 }

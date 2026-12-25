@@ -8,7 +8,7 @@ import type {
   GameMeta,
   HighScoreEntry,
 } from '../types/arcade';
-import { CHARACTERS, CHILD_IDS } from '../utils/assets';
+import { CHARACTERS, CHILD_IDS, isCharacterAvailableForPlayer } from '../utils/assets';
 
 export const STORAGE_KEY = 'arcade-familia-v1';
 
@@ -16,6 +16,18 @@ export const ALL_CHARACTER_IDS: CharacterId[] = [
   'kennedy',
   'eloa',
   'pietro',
+  'vo',
+  'pai',
+  'vo_f',
+  'tio_di',
+  'mae',
+  'dinda',
+  'ke_mae',
+  'ke_dinda',
+  'ke_tia_magda',
+  'ke_vo',
+  'ke_vo_m',
+  'ke_pai',
   'steve',
   'cr7',
   'sonic',
@@ -31,6 +43,8 @@ export const GAME_IDS: GameId[] = [
   'corrida-turbo',
   'corre-corre',
   'corta-tudo',
+  'caca-palavras',
+  'desafio-matematico',
 ];
 
 export const GAMES_META: GameMeta[] = [
@@ -82,20 +96,56 @@ export const GAMES_META: GameMeta[] = [
     accentBg: 'bg-pink-600',
     controlsHint: 'Deslizar o dedo',
   },
+  {
+    id: 'caca-palavras',
+    title: 'Caça-Palavras',
+    subtitle: 'Sempre sorteia palavras novas e muda tudo de lugar!',
+    emoji: '🔎',
+    badge: 'DETETIVE',
+    gradient: 'from-emerald-400 via-teal-400 to-cyan-500',
+    shadowColor: 'shadow-teal-800/30',
+    borderColor: 'border-white',
+    accentBg: 'bg-teal-600',
+    controlsHint: 'Arrastar ou Tocar',
+  },
+  {
+    id: 'desafio-matematico',
+    title: 'Conta Maluca',
+    subtitle: 'Contas novas toda rodada com ajuda visual e combos!',
+    emoji: '🧮',
+    badge: 'GÊNIO',
+    gradient: 'from-violet-500 via-purple-500 to-fuchsia-500',
+    shadowColor: 'shadow-purple-800/30',
+    borderColor: 'border-white',
+    accentBg: 'bg-purple-600',
+    controlsHint: 'Toque ou 1-4',
+  },
 ];
 
 export const DEFAULT_COSTS: Record<CharacterId, number> = {
   kennedy: 0,
   eloa: 0,
   pietro: 0,
-  steve: 40,
-  cr7: 60,
-  sonic: 60,
-  spiderman: 80,
-  barbie: 60,
-  stitch: 50,
-  elsa: 70,
-  unicornio: 50,
+  vo_f: 80,
+  vo: 90,
+  ke_vo: 80,
+  ke_vo_m: 90,
+  ke_tia_magda: 95,
+  dinda: 100,
+  tio_di: 110,
+  ke_dinda: 110,
+  unicornio: 120,
+  mae: 130,
+  ke_mae: 130,
+  pai: 140,
+  ke_pai: 140,
+  barbie: 150,
+  elsa: 190,
+  sonic: 260,
+  spiderman: 320,
+  stitch: 420,
+  steve: 480,
+  cr7: 560,
 };
 
 function createEmptyByGame(): Record<GameId, HighScoreEntry[]> {
@@ -104,6 +154,8 @@ function createEmptyByGame(): Record<GameId, HighScoreEntry[]> {
     'corrida-turbo': [],
     'corre-corre': [],
     'corta-tudo': [],
+    'caca-palavras': [],
+    'desafio-matematico': [],
   };
 }
 
@@ -113,6 +165,8 @@ function createEmptyByChild(): Record<ChildId, Record<GameId, number>> {
     'corrida-turbo': 0,
     'corre-corre': 0,
     'corta-tudo': 0,
+    'caca-palavras': 0,
+    'desafio-matematico': 0,
   });
   return {
     kennedy: emptyGames(),
@@ -126,7 +180,7 @@ export function createInitialState(): ArcadeState {
     player: 'kennedy',
     character: 'kennedy',
     difficulty: 'easy',
-    coins: 50,
+    coins: 10,
     unlockedCharacters: ['kennedy', 'eloa', 'pietro'],
     highScores: {
       byGame: createEmptyByGame(),
@@ -221,12 +275,13 @@ function loadState(): ArcadeState {
 
     const player: ChildId = isChildId(parsed.player) ? parsed.player : 'kennedy';
     const rawChar: CharacterId = isCharacterId(parsed.character) ? parsed.character : player;
-    const character: CharacterId = unlockedSet.has(rawChar) ? rawChar : player;
+    const character: CharacterId =
+      unlockedSet.has(rawChar) && isCharacterAvailableForPlayer(rawChar, player) ? rawChar : player;
     const difficulty: Difficulty = parsed.difficulty === 'challenge' ? 'challenge' : 'easy';
     const coins =
       typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) && parsed.coins >= 0
         ? Math.floor(parsed.coins)
-        : 50;
+        : 10;
     const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
 
     return {
@@ -266,13 +321,17 @@ export function useArcadeStore() {
     setState((prev) => ({
       ...prev,
       player,
-      character: syncCharacter ? player : prev.character,
+      character:
+        syncCharacter || !isCharacterAvailableForPlayer(prev.character, player)
+          ? player
+          : prev.character,
     }));
   }, []);
 
   const setCharacter = useCallback((character: CharacterId) => {
     setState((prev) => {
       if (!prev.unlockedCharacters.includes(character)) return prev;
+      if (!isCharacterAvailableForPlayer(character, prev.player)) return prev;
       return { ...prev, character };
     });
   }, []);
@@ -292,14 +351,20 @@ export function useArcadeStore() {
   const unlockCharacter = useCallback((id: CharacterId): boolean => {
     const cost = getCharacterCost(id);
     const current = stateRef.current;
+    if (!isCharacterAvailableForPlayer(id, current.player)) {
+      return false;
+    }
     if (current.unlockedCharacters.includes(id)) {
-      setState((prev) => ({ ...prev, character: id }));
+      setState((prev) =>
+        isCharacterAvailableForPlayer(id, prev.player) ? { ...prev, character: id } : prev
+      );
       return true;
     }
     if (current.coins < cost) {
       return false;
     }
     setState((prev) => {
+      if (!isCharacterAvailableForPlayer(id, prev.player)) return prev;
       if (prev.unlockedCharacters.includes(id)) {
         return { ...prev, character: id };
       }

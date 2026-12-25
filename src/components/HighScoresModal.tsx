@@ -1,6 +1,6 @@
 import { Flame, Star, Trophy, X } from 'lucide-react';
 import type { GameId, HighScoreEntry } from '../types/arcade';
-import { CHARACTERS } from '../utils/assets';
+import { CHARACTERS, getCharacterName } from '../utils/assets';
 import { GAMES_META } from '../state/useArcadeStore';
 import { CharacterAvatar } from './CharacterAvatar';
 
@@ -54,13 +54,16 @@ export function HighScoresModal({ open, byGame, onClose, onButtonClick }: HighSc
         </div>
 
         <div className="scroll-touch grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5">
-          {GAMES_META.map((game) => {
+          {GAMES_META.map((game, idx) => {
             const entries = byGame[game.id] ?? [];
+            const isLastOdd = GAMES_META.length % 2 === 1 && idx === GAMES_META.length - 1;
 
             return (
               <div
                 key={game.id}
-                className="rounded-3xl border-4 border-white bg-white p-4 shadow-[0_6px_0_rgba(15,23,42,0.12)]"
+                className={`rounded-3xl border-4 border-white bg-white p-4 shadow-[0_6px_0_rgba(15,23,42,0.12)] ${
+                  isLastOdd ? 'sm:col-span-2' : ''
+                }`}
               >
                 <div className="mb-3 flex items-center gap-2.5">
                   <div
@@ -85,6 +88,7 @@ export function HighScoresModal({ open, byGame, onClose, onButtonClick }: HighSc
                     {entries.map((entry, idx) => {
                       const childMeta = CHARACTERS[entry.player];
                       const charMeta = CHARACTERS[entry.character];
+                      const charDisplayName = getCharacterName(entry.character, entry.player);
 
                       return (
                         <div
@@ -110,7 +114,7 @@ export function HighScoresModal({ open, byGame, onClose, onButtonClick }: HighSc
                             </div>
                             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                               <span>
-                                {charMeta?.emoji} {charMeta?.name}
+                                {charMeta?.emoji} {charDisplayName}
                               </span>
                               <span>•</span>
                               <span className="inline-flex items-center gap-0.5">

@@ -1,3 +1,4 @@
+import { isMobileDevice } from '../../utils/device';
 import type { ItemKind } from './types';
 
 function drawWholeItemShape(
@@ -640,10 +641,22 @@ export function drawItem(
   ctx.save();
   ctx.translate(x, y);
 
-  // Soft grounded shadow glow for sticker pop
-  ctx.shadowColor = kind === 'bomba' ? 'rgba(239,68,68,0.65)' : 'rgba(0,0,0,0.35)';
-  ctx.shadowBlur = kind === 'bomba' ? 18 : 10;
-  ctx.shadowOffsetY = kind === 'bomba' ? 0 : 6;
+  // No iOS/mobile evita shadowBlur caro por fruta em cada frame; usa halo simples para bomba
+  if (isMobileDevice()) {
+    ctx.beginPath();
+    if (kind === 'bomba') {
+      ctx.arc(0, 0, radius * 1.18, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239,68,68,0.28)';
+    } else {
+      ctx.arc(0, 5, radius * 0.96, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(15,23,42,0.22)';
+    }
+    ctx.fill();
+  } else {
+    ctx.shadowColor = kind === 'bomba' ? 'rgba(239,68,68,0.65)' : 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = kind === 'bomba' ? 18 : 10;
+    ctx.shadowOffsetY = kind === 'bomba' ? 0 : 6;
+  }
 
   ctx.rotate(angle);
   drawWholeItemShape(ctx, kind, radius, time);

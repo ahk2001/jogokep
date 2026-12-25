@@ -9,6 +9,7 @@
   html,
   body,
   #root {
+    min-height: 100vh;
     min-height: 100dvh;
     width: 100%;
     font-family: "Fredoka", "Baloo 2", system-ui, sans-serif;
@@ -18,16 +19,27 @@
   }
 
   body {
+    background-color: #38bdf8;
+    color: #1e293b;
+    overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
+    position: relative;
+  }
+
+  /* Fundo fixo compatível com iOS Safari (evita travamentos do background-attachment: fixed) */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
     background:
       radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.55) 0%, transparent 32%),
       radial-gradient(circle at 88% 12%, rgba(254, 240, 138, 0.55) 0%, transparent 28%),
       radial-gradient(circle at 80% 85%, rgba(244, 114, 182, 0.35) 0%, transparent 34%),
       radial-gradient(circle at 15% 88%, rgba(56, 189, 248, 0.45) 0%, transparent 36%),
       linear-gradient(155deg, #38bdf8 0%, #60a5fa 35%, #a78bfa 70%, #f472b6 100%);
-    background-attachment: fixed;
-    color: #1e293b;
-    overscroll-behavior-y: none;
-    -webkit-text-size-adjust: 100%;
+    transform: translateZ(0);
   }
 
   h1,
@@ -85,13 +97,25 @@
 }
 
 .game-shell {
+  height: 100vh;
   height: 100dvh;
+  max-height: 100vh;
   max-height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.viewport-full {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.min-viewport-full {
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* Estilo adesivo / cartoon vibrante */

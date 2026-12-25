@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import type { Expression, GameProps } from '../types/arcade';
 import { CHARACTERS, preloadCharacterImages } from '../utils/assets';
+import { getSafeDevicePixelRatio, isMobileDevice } from '../utils/device';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import { getRunnerTheme } from './corridaTurbo/themes';
 import { createThemeTextures } from './corridaTurbo/textures';
@@ -29,6 +30,8 @@ interface WorldEntity {
   hit: boolean;
   scared: boolean;
   phase: number;
+  moveAmp?: number;
+  moveSpeed?: number;
   mesh: THREE.Group;
 }
 
@@ -56,6 +59,8 @@ interface GameState {
   distance: number;
   score: number;
   coins: number;
+  coinCredit: number;
+  trackCoins: number;
   lives: number;
   maxLives: number;
   lane: number; // 0, 1, 2
@@ -77,6 +82,7 @@ interface GameState {
   shakeTimer: number;
   shakeIntensity: number;
   speedFactor: number;
+  challengeLevel: number;
   spawnTimer: number;
   turboSpawnTimer: number;
   nextId: number;
@@ -97,6 +103,7 @@ interface HudSnapshot {
   expression: Expression;
   scareText: string;
   showScare: boolean;
+  level: number;
 }
 
 const SPAWN_Z = 122;
@@ -116,7 +123,7 @@ export default function CorridaTurbo({
   bestScore,
 }: GameProps) {
   const isEasy = difficulty === 'easy';
-  const coinMultiplier = isEasy ? 1 : 2;
+  const coinMultiplier = isEasy ? 1 : 1.5;
   const charMeta = CHARACTERS[character];
   const theme = getRunnerTheme(charMeta?.themeId);
 
@@ -151,6 +158,8 @@ export default function CorridaTurbo({
       distance: 0,
       score: 0,
       coins: 0,
+      coinCredit: 0,
+      trackCoins: 0,
       lives: maxLives,
       maxLives,
       lane: 1,
@@ -172,6 +181,7 @@ export default function CorridaTurbo({
       shakeTimer: 0,
       shakeIntensity: 0,
       speedFactor: isEasy ? 0.7 : 1.0,
+      challengeLevel: 1,
       spawnTimer: isEasy ? 1.15 : 0.85,
       turboSpawnTimer: isEasy ? 9.5 : 11.5,
       nextId: 1,
@@ -201,6 +211,7 @@ export default function CorridaTurbo({
     expression: 'feliz',
     scareText: 'UFA!',
     showScare: false,
+    level: 1,
   }));
 
   useEffect(() => {
@@ -289,6 +300,7 @@ export default function CorridaTurbo({
       expression: 'feliz',
       scareText: 'UFA!',
       showScare: false,
+      level: 1,
     });
   }, [createInitialState]);
 
@@ -330,12 +342,13 @@ export default function CorridaTurbo({
     const container = containerRef.current;
     if (!container) return;
 
+    const mobile = isMobileDevice();
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !mobile,
         alpha: false,
-        powerPreference: 'high-performance',
+        powerPreference: mobile ? 'default' : 'high-performance',
         preserveDrawingBuffer: false,
       });
     } catch {
@@ -343,9 +356,9 @@ export default function CorridaTurbo({
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getSafeDevicePixelRatio());
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
 
@@ -367,8 +380,12 @@ export default function CorridaTurbo({
       e.preventDefault();
       setWebglError(true);
     };
+    const onContextRestored = () => {
+      setWebglError(false);
+    };
     glCanvas.addEventListener('touchmove', preventTouchMove, { passive: false });
     glCanvas.addEventListener('webglcontextlost', onContextLost, false);
+    glCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
     // Cena, névoa atmosférica e câmera
     const scene = new THREE.Scene();
@@ -390,7 +407,8 @@ export default function CorridaTurbo({
     const sunLight = new THREE.DirectionalLight(theme.sunColor, theme.sunIntensity);
     sunLight.position.set(16, 26, 12);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = mobile ? 512 : 1024;
+    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 2;
     sunLight.shadow.camera.far = 90;
     sunLight.shadow.camera.left = -22;
@@ -534,7 +552,7 @@ export default function CorridaTurbo({
         ? s.distance > 180 && Math.random() < 0.25
           ? 2
           : 1
-        : Math.random() < 0.58
+        : Math.random() < Math.min(0.86, 0.58 + (s.challengeLevel - 1) * 0.06)
         ? 2
         : 1;
 
@@ -542,25 +560,46 @@ export default function CorridaTurbo({
       for (let i = 0; i < obsCount; i++) {
         const lane = lanes[i];
         used.add(lane);
-        const lowChance = isEasy ? 0.42 : 0.36;
+        const lowChance = isEasy
+          ? 0.42
+          : Math.min(0.48, 0.36 + (s.challengeLevel - 1) * 0.025);
         const kind: EntityKind = Math.random() < lowChance ? 'low' : 'high';
         const mesh =
           kind === 'high'
             ? factory.createHighObstacle(s.nextId)
             : factory.createLowObstacle();
-        mesh.position.set(laneToX(lane), 0, -SPAWN_Z);
+
+        // No Modo Desafio a partir do Nível 3, ondas com 1 obstáculo alto podem deslizar
+        // entre as faixas (nunca em ondas duplas, para sempre manter uma rota justa!)
+        let moveAmp = 0;
+        let moveSpeed = 0;
+        const canSlide =
+          !isEasy &&
+          s.challengeLevel >= 3 &&
+          obsCount === 1 &&
+          kind === 'high' &&
+          Math.random() < Math.min(0.68, 0.32 + (s.challengeLevel - 3) * 0.1);
+        if (canSlide) {
+          moveAmp = LANE_WIDTH;
+          moveSpeed = 1.25 + Math.min(1.15, (s.challengeLevel - 3) * 0.22) + Math.random() * 0.25;
+        }
+
+        const startX = canSlide ? 0 : laneToX(lane);
+        mesh.position.set(startX, 0, -SPAWN_Z);
         entitiesGroup.add(mesh);
         entities.push({
           id: s.nextId++,
           kind,
           lane,
-          x: laneToX(lane),
+          x: startX,
           z: -SPAWN_Z,
           baseY: 0,
           collected: false,
           hit: false,
           scared: false,
           phase: Math.random() * Math.PI * 2,
+          moveAmp,
+          moveSpeed,
           mesh,
         });
 
@@ -711,6 +750,7 @@ export default function CorridaTurbo({
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
     if (ro) ro.observe(container);
     window.addEventListener('resize', updateSize);
+    window.addEventListener('orientationchange', updateSize);
 
     // Loop 60fps
     const tick = (now: number) => {
@@ -732,7 +772,7 @@ export default function CorridaTurbo({
 
         const baseTarget = isEasy
           ? Math.min(0.88, 0.7 + s.distance * 0.00018)
-          : Math.min(1.42, 1.0 + s.distance * 0.00048);
+          : Math.min(2.15, 1.0 + s.distance * 0.00048 + s.time * 0.0045);
 
         const turboActive = s.turboTimer > 0;
         s.speedFactor = baseTarget * (turboActive ? 1.44 : 1.0);
@@ -740,6 +780,24 @@ export default function CorridaTurbo({
 
         s.distance += worldSpeed * dt;
         s.score += (turboActive ? 18 : 11) * s.speedFactor * dt;
+
+        // Nível progressivo no Modo Desafio (baseado em distância + tempo)
+        if (!isEasy) {
+          const progress = s.distance / 260 + s.time / 14;
+          const nextLevel = 1 + Math.floor(progress);
+          if (nextLevel > s.challengeLevel) {
+            s.challengeLevel = nextLevel;
+            const msg =
+              nextLevel === 2
+                ? 'NÍVEL 2! ⚡'
+                : nextLevel === 3
+                ? 'NÍVEL 3! 🔥'
+                : `NÍVEL ${nextLevel}! 🚀`;
+            pushBanner(msg, '#FDE047', 1, 30);
+            spawnBurst(laneToX(s.lanePos), s.jumpY + 1.5, 0, 'gold', 10, 9);
+            playSoundRef.current('turbo');
+          }
+        }
 
         if (s.invulnTimer > 0) s.invulnTimer = Math.max(0, s.invulnTimer - dt);
         if (s.turboTimer > 0) s.turboTimer = Math.max(0, s.turboTimer - dt);
@@ -827,12 +885,12 @@ export default function CorridaTurbo({
           spawnBurst(px + (Math.random() - 0.5) * 0.4, 0.12, 0.45, 'white', 1, 2.2);
         }
 
-        // Spawn de novas waves
+        // Spawn de novas waves (mais rápido em níveis altos, preservando distância segura)
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
           spawnWave(s);
           const intervalBase = isEasy ? 1.48 : 1.04;
-          const intervalMin = isEasy ? 1.05 : 0.64;
+          const intervalMin = isEasy ? 1.05 : 0.44;
           s.spawnTimer = Math.max(intervalMin, intervalBase / Math.max(0.7, baseTarget));
         }
 
@@ -863,6 +921,10 @@ export default function CorridaTurbo({
               arrow.rotation.y += dt * 2.5;
             }
           } else {
+            if (ent.moveAmp && ent.moveSpeed) {
+              ent.x = Math.sin(s.time * ent.moveSpeed + ent.phase) * ent.moveAmp;
+              ent.mesh.position.x = ent.x;
+            }
             ent.mesh.position.z = ent.z;
           }
 
@@ -892,16 +954,24 @@ export default function CorridaTurbo({
             }
           }
 
-          // Coleta de moedas
+          // Coleta de moedas (converte 1 moeda na carteira a cada 3 coletadas na pista)
           if (ent.kind === 'coin' && !ent.collected) {
             const tolX = turboActive ? 2.1 : 1.35;
             const tolY = ent.baseY <= 1.3 || py >= 0.7 || turboActive;
             if (Math.abs(ent.z) < 1.9 && dx < tolX && tolY) {
               ent.collected = true;
               entitiesGroup.remove(ent.mesh);
-              const gained = coinMultiplier;
-              s.coins += gained;
-              s.score += 10 * gained;
+              s.trackCoins += 1;
+              s.score += Math.round(10 * coinMultiplier);
+              if (s.trackCoins >= 3) {
+                s.trackCoins -= 3;
+                s.coinCredit += coinMultiplier;
+                const whole = Math.floor(s.coinCredit);
+                if (whole > 0) {
+                  s.coinCredit -= whole;
+                  s.coins += whole;
+                }
+              }
               spawnBurst(ent.x, ent.baseY, 0, 'gold', 6, 6);
               playSoundRef.current('coin');
               if (s.exprTimer < 0.25) s.expression = 'feliz';
@@ -1032,6 +1102,7 @@ export default function CorridaTurbo({
           expression: s.expression,
           scareText: s.scareBubbleText,
           showScare: s.scareBubbleTimer > 0 && s.phase === 'playing',
+          level: s.challengeLevel,
         });
       }
 
@@ -1057,8 +1128,10 @@ export default function CorridaTurbo({
       bannerTimersRef.current = [];
       if (ro) ro.disconnect();
       window.removeEventListener('resize', updateSize);
+      window.removeEventListener('orientationchange', updateSize);
       glCanvas.removeEventListener('touchmove', preventTouchMove);
       glCanvas.removeEventListener('webglcontextlost', onContextLost);
+      glCanvas.removeEventListener('webglcontextrestored', onContextRestored);
       clearEntities();
       playerRig.dispose();
       textures.dispose();
@@ -1196,9 +1269,14 @@ export default function CorridaTurbo({
                 {hud.meters}m
               </span>
               {!isEasy && (
-                <span className="ml-0.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-black text-white">
-                  2x
-                </span>
+                <>
+                  <span className="ml-0.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                    1.5x
+                  </span>
+                  <span className="rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                    NV {hud.level}
+                  </span>
+                </>
               )}
             </div>
             {bestScore > 0 && (
